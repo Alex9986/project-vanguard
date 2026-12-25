@@ -1,0 +1,293 @@
+export type Team = 'blue' | 'red';
+
+export type WeaponId = 'm41x' | 'vx9' | 'k88' | 'p22';
+
+export interface WeaponSpec {
+  id: WeaponId;
+  slot: number;
+  name: string;
+  shortName: string;
+  category: 'rifle' | 'smg' | 'dmr' | 'pistol';
+  damage: number;
+  headshotMult: number;
+  rpm: number; // rounds per minute
+  magSize: number;
+  reserveMax: number;
+  reloadTime: number; // seconds
+  automatic: boolean;
+  spreadHip: number; // radians
+  spreadAds: number; // radians
+  recoilPitch: number; // radians per shot
+  recoilYaw: number; // max yaw jitter per shot
+  recoilKickZ: number; // visual kickback
+  adsFov: number;
+  adsSpeed: number;
+  range: number;
+  tracerColor: number;
+  accentColor: string;
+}
+
+export const WEAPONS: Record<WeaponId, WeaponSpec> = {
+  m41x: {
+    id: 'm41x',
+    slot: 0,
+    name: 'M41-X PULSE RIFLE',
+    shortName: 'M41-X',
+    category: 'rifle',
+    damage: 27,
+    headshotMult: 1.85,
+    rpm: 740,
+    magSize: 30,
+    reserveMax: 150,
+    reloadTime: 1.75,
+    automatic: true,
+    spreadHip: 0.018,
+    spreadAds: 0.0022,
+    recoilPitch: 0.014,
+    recoilYaw: 0.006,
+    recoilKickZ: 0.055,
+    adsFov: 56,
+    adsSpeed: 12,
+    range: 140,
+    tracerColor: 0x38e8ff,
+    accentColor: '#38e8ff',
+  },
+  vx9: {
+    id: 'vx9',
+    slot: 1,
+    name: 'VX-9 VECTOR SMG',
+    shortName: 'VX-9',
+    category: 'smg',
+    damage: 21,
+    headshotMult: 1.65,
+    rpm: 960,
+    magSize: 36,
+    reserveMax: 180,
+    reloadTime: 1.45,
+    automatic: true,
+    spreadHip: 0.012,
+    spreadAds: 0.0045,
+    recoilPitch: 0.011,
+    recoilYaw: 0.008,
+    recoilKickZ: 0.042,
+    adsFov: 62,
+    adsSpeed: 16,
+    range: 85,
+    tracerColor: 0xffb347,
+    accentColor: '#ffb347',
+  },
+  k88: {
+    id: 'k88',
+    slot: 2,
+    name: 'K-88 RAIL DMR',
+    shortName: 'K-88',
+    category: 'dmr',
+    damage: 78,
+    headshotMult: 2.2,
+    rpm: 115,
+    magSize: 8,
+    reserveMax: 48,
+    reloadTime: 2.15,
+    automatic: false,
+    spreadHip: 0.042,
+    spreadAds: 0.0004,
+    recoilPitch: 0.048,
+    recoilYaw: 0.004,
+    recoilKickZ: 0.11,
+    adsFov: 28,
+    adsSpeed: 9,
+    range: 220,
+    tracerColor: 0x9b7dff,
+    accentColor: '#9b7dff',
+  },
+  p22: {
+    id: 'p22',
+    slot: 3,
+    name: 'P-22 TACTICAL PISTOL',
+    shortName: 'P-22',
+    category: 'pistol',
+    damage: 30,
+    headshotMult: 1.9,
+    rpm: 420,
+    magSize: 15,
+    reserveMax: 90,
+    reloadTime: 1.2,
+    automatic: false,
+    spreadHip: 0.014,
+    spreadAds: 0.003,
+    recoilPitch: 0.018,
+    recoilYaw: 0.004,
+    recoilKickZ: 0.048,
+    adsFov: 64,
+    adsSpeed: 18,
+    range: 95,
+    tracerColor: 0xffd166,
+    accentColor: '#ffd166',
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = ['m41x', 'vx9', 'k88', 'p22'];
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface PlayerSnapshot {
+  id: string;
+  name: string;
+  team: Team;
+  isBot: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  hp: number;
+  armor: number;
+  alive: boolean;
+  crouching: boolean;
+  sliding: boolean;
+  weapon: WeaponId;
+  kills: number;
+  deaths: number;
+  score: number;
+}
+
+export interface HardpointState {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  owner: Team | 'contested' | 'neutral';
+  timeLeft: number;
+}
+
+export interface KillFeedEvent {
+  killerId: string;
+  killerName: string;
+  killerTeam: Team;
+  victimId: string;
+  victimName: string;
+  victimTeam: Team;
+  weapon: WeaponId;
+  headshot: boolean;
+  timestamp: number;
+}
+
+// Client -> Server messages
+export type ClientMessage =
+  | {
+      type: 'join';
+      name: string;
+      team: Team;
+      room: string;
+      botsEnabled: boolean;
+    }
+  | {
+      type: 'state';
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      pitch: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      crouching: boolean;
+      sliding: boolean;
+      weapon: WeaponId;
+    }
+  | {
+      type: 'shoot';
+      origin: Vec3;
+      dir: Vec3;
+      weapon: WeaponId;
+      hitTargetId?: string;
+      headshot?: boolean;
+      hitPoint: Vec3;
+    }
+  | {
+      type: 'scan';
+    }
+  | {
+      type: 'ping';
+      t: number;
+    }
+  | {
+      type: 'toggleBots';
+      enabled: boolean;
+    };
+
+// Server -> Client messages
+export type ServerMessage =
+  | {
+      type: 'welcome';
+      id: string;
+      room: string;
+      spawn: Vec3;
+      yaw: number;
+    }
+  | {
+      type: 'snapshot';
+      players: PlayerSnapshot[];
+      scoreBlue: number;
+      scoreRed: number;
+      hardpoint: HardpointState;
+      botsEnabled: boolean;
+    }
+  | {
+      type: 'shotFx';
+      shooterId: string;
+      weapon: WeaponId;
+      origin: Vec3;
+      hitPoint: Vec3;
+      hitPlayer: boolean;
+    }
+  | {
+      type: 'hitConfirm';
+      targetId: string;
+      damage: number;
+      headshot: boolean;
+      killed: boolean;
+      armorBroken: boolean;
+    }
+  | {
+      type: 'damaged';
+      attackerId: string;
+      attackerPos: Vec3;
+      damage: number;
+      hp: number;
+      armor: number;
+    }
+  | {
+      type: 'killed';
+      killerName: string;
+      weapon: WeaponId;
+      respawnSeconds: number;
+    }
+  | {
+      type: 'respawn';
+      pos: Vec3;
+      yaw: number;
+    }
+  | {
+      type: 'killFeed';
+      event: KillFeedEvent;
+    }
+  | {
+      type: 'scanPulse';
+      casterId: string;
+      team: Team;
+      origin: Vec3;
+    }
+  | {
+      type: 'pong';
+      t: number;
+    };

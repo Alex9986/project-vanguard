@@ -1,0 +1,1271 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import {
+  WEAPONS,
+  WEAPON_ORDER,
+  type ClientMessage,
+  type HardpointState,
+  type KillFeedEvent,
+  type PlayerSnapshot,
+  type ServerMessage,
+  type Team,
+  type Vec3,
+  type WeaponId,
+} from '../shared/types.ts';
+import { raycastMap } from '../shared/mapData.ts';
+import { createMaterialBank, createSciFiEnvironment } from './engine/textures.ts';
+import { SoundEngine } from './engine/audio.ts';
+import { buildWeaponViewModel, type WeaponViewModel } from './engine/weapons.ts';
+import { buildArenaScene, createRemoteAvatar, type RemoteAvatar } from './engine/world.ts';
+import { stepPlayerPhysics } from './engine/physics.ts';
+
+interface TracerFx {
+  line: THREE.Line;
+  expiresAt: number;
+}
+
+interface SparkFx {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  expiresAt: number;
+}
+
+interface RemoteEntity {
+  snapshot: PlayerSnapshot;
+  avatar: RemoteAvatar;
+  targetPos: THREE.Vector3;
+  targetYaw: number;
+  walkPhase: number;
+}
+
+class VanguardGame {
+  private renderer!: THREE.WebGLRenderer;
+  private composer!: EffectComposer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private weaponScene!: THREE.Scene;
+  private weaponCamera!: THREE.PerspectiveCamera;
+  private sound = new SoundEngine();
+
+  private viewModels: Partial<Record<WeaponId, WeaponViewModel>> = {};
+  private currentWeapon: WeaponId = 'm41x';
+  private ammoMag: Record<WeaponId, number> = { m41x: 30, vx9: 36, k88: 8, p22: 15 };
+  private ammoReserve: Record<WeaponId, number> = { m41x: 150, vx9: 180, k88: 48, p22: 90 };
+
+  // Local player state
+  private myId = '';
+  private myTeam: Team = 'blue';
+  private myName = `OP-${Math.floor(100 + Math.random() * 899)}`;
+  private myRoom = 'ALPHA-1';
+  private pos = new THREE.Vector3(0, 0, 32);
+  private vel = new THREE.Vector3();
+  private yaw = 0;
+  private pitch = 0;
+  private grounded = true;
+  private alive = true;
+  private hp = 100;
+  private armor = 50;
+
+  // 3C & weapon feel
+  private keys = new Set<string>();
+  private pointerLocked = false;
+  private isFiring = false;
+  private isAds = false;
+  private adsBlend = 0;
+  private lastShotTime = 0;
+  private reloadingUntil = 0;
+  private slideUntil = 0;
+  private slideCooldownUntil = 0;
+  private slideDir = new THREE.Vector3();
+  private scanCooldownUntil = 0;
+  private scanActiveUntil = 0;
+  private coyoteUntil = 0;
+  private jumpBufferUntil = 0;
+  private landingDip = 0;
+  private lastHardpointPos = new THREE.Vector3(0, 0, 0);
+  private damageIndTimeout = 0;
+
+  // Procedural spring recoil & sway
+  private recoilKickZ = 0;
+  private recoilPitchOffset = 0;
+  private swayX = 0;
+  private swayY = 0;
+  private bobTime = 0;
+  private lastFootstepAt = 0;
+  private muzzleFlashUntil = 0;
+  private cameraRoll = 0;
+  private crosshairSpread = 0;
+
+  // Multiplayer & scene entities
+  private ws: WebSocket | null = null;
+  private connected = false;
+  private deployed = false;
+  private pingMs = 12;
+  private lastStateSendAt = 0;
+  private remoteEntities = new Map<string, RemoteEntity>();
+  private latestSnapshots: PlayerSnapshot[] = [];
+  private hardpointVisual!: ReturnType<typeof buildArenaScene>;
+  private tracers: TracerFx[] = [];
+  private sparks: SparkFx[] = [];
+  private sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+
+  // Perf counters
+  private fpsFrames = 0;
+  private fpsLastCheck = performance.now();
+  private currentFps = 60;
+  private prevFrameTime = performance.now();
+  private lobbyOrbitAngle = 0;
+
+  // Cached DOM elements
+  private el = {
+    canvas: document.getElementById('game-canvas') as HTMLCanvasElement,
+    hud: document.getElementById('hud')!,
+    lobby: document.getElementById('lobby-overlay')!,
+    deathOverlay: document.getElementById('death-overlay')!,
+    deathKiller: document.getElementById('death-killer')!,
+    respawnCountdown: document.getElementById('respawn-countdown')!,
+    scoreboard: document.getElementById('scoreboard')!,
+    sbBlue: document.getElementById('sb-blue-body')!,
+    sbRed: document.getElementById('sb-red-body')!,
+    sbRoom: document.getElementById('sb-room-info')!,
+    scoreBlue: document.getElementById('score-blue')!,
+    scoreRed: document.getElementById('score-red')!,
+    hpStatus: document.getElementById('hardpoint-status')!,
+    hpTimer: document.getElementById('hardpoint-timer')!,
+    netInfo: document.getElementById('net-info')!,
+    hpBar: document.getElementById('hp-bar')!,
+    hpNum: document.getElementById('hp-num')!,
+    armorBar: document.getElementById('armor-bar')!,
+    armorNum: document.getElementById('armor-num')!,
+    weaponName: document.getElementById('weapon-name')!,
+    ammoMag: document.getElementById('ammo-mag')!,
+    ammoReserve: document.getElementById('ammo-reserve')!,
+    weaponSlots: document.getElementById('weapon-slots')!,
+    crosshair: document.getElementById('crosshair')!,
+    hitmarker: document.getElementById('hitmarker')!,
+    killBanner: document.getElementById('kill-banner')!,
+    killFeed: document.getElementById('kill-feed')!,
+    damageVignette: document.getElementById('damage-vignette')!,
+    scanOverlay: document.getElementById('scan-overlay')!,
+    sniperScope: document.getElementById('sniper-scope')!,
+    reloadWrap: document.getElementById('reload-bar-wrap')!,
+    reloadFill: document.getElementById('reload-fill')!,
+    scanCd: document.getElementById('scan-cd')!,
+    slideCd: document.getElementById('slide-cd')!,
+    jumpStatus: document.getElementById('jump-status')!,
+    abilityJump: document.getElementById('ability-jump')!,
+    damageIndicator: document.getElementById('damage-indicator')!,
+    minimap: document.getElementById('minimap-canvas') as HTMLCanvasElement,
+    inputName: document.getElementById('input-name') as HTMLInputElement,
+    inputRoom: document.getElementById('input-room') as HTMLInputElement,
+    toggleBots: document.getElementById('toggle-bots') as HTMLInputElement,
+    btnPlay: document.getElementById('btn-play')!,
+    btnCopyLink: document.getElementById('btn-copy-link')!,
+    lanBox: document.getElementById('lan-box')!,
+  };
+
+  private hitmarkerTimeout = 0;
+  private killBannerTimeout = 0;
+  private damageVignetteTimeout = 0;
+  private respawnInterval = 0;
+
+  constructor() {
+    this.initUrlParams();
+    this.initThree();
+    this.initUI();
+    this.initInputs();
+    this.fetchLanInfo();
+    this.animate();
+  }
+
+  private initUrlParams(): void {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      this.myRoom = roomParam.toUpperCase().slice(0, 16);
+      this.el.inputRoom.value = this.myRoom;
+    }
+    this.el.inputName.value = this.myName;
+  }
+
+  private initThree(): void {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.el.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.42;
+    this.renderer.autoClear = false;
+
+    this.scene = new THREE.Scene();
+    const envTex = createSciFiEnvironment(this.renderer);
+    this.scene.environment = envTex;
+
+    this.camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 260);
+    this.camera.rotation.order = 'YXZ';
+
+    // 独立第一人称武器场景（防贴墙穿模）
+    this.weaponScene = new THREE.Scene();
+    this.weaponScene.environment = envTex;
+    const wHemi = new THREE.HemisphereLight(0xd8eeff, 0x3b4860, 2.2);
+    this.weaponScene.add(wHemi);
+    const wDir = new THREE.DirectionalLight(0xffffff, 2.6);
+    wDir.position.set(2, 4, 3);
+    this.weaponScene.add(wDir);
+    const wRim = new THREE.DirectionalLight(0x38d9ff, 1.4);
+    wRim.position.set(-3, 2, -2);
+    this.weaponScene.add(wRim);
+
+    this.weaponCamera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.02, 5);
+
+    const mats = createMaterialBank();
+    this.hardpointVisual = buildArenaScene(this.scene, mats);
+
+    // 构建 4 把第一人称 3D 武器
+    for (const wId of WEAPON_ORDER) {
+      const vm = buildWeaponViewModel(wId, mats);
+      vm.root.visible = wId === this.currentWeapon;
+      this.weaponScene.add(vm.root);
+      this.viewModels[wId] = vm;
+    }
+
+    // 电影级后处理：UnrealBloomPass（仅高亮区域泛光）
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.42, // strength
+      0.35, // radius
+      0.82 // threshold (only emissive / bright accents bloom)
+    );
+    this.composer.addPass(bloomPass);
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.weaponCamera.aspect = w / h;
+      this.weaponCamera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+      this.composer.setSize(w, h);
+    });
+  }
+
+  private async fetchLanInfo(): Promise<void> {
+    try {
+      const res = await fetch('/api/info');
+      const data = (await res.json()) as { port: number; lanIps: string[] };
+      const room = encodeURIComponent(this.el.inputRoom.value.trim().toUpperCase() || 'ALPHA-1');
+      if (data.lanIps.length > 0) {
+        const lanUrl = `http://${data.lanIps[0]}:${window.location.port || data.port}/?room=${room}`;
+        this.el.lanBox.innerHTML = `<strong>同事局域网直连地址：</strong><br/>${lanUrl}<br/><span style="opacity:0.7">同一 Wi-Fi / 公司内网下发给同事，浏览器点开直接一起打！</span>`;
+      } else {
+        this.el.lanBox.textContent = `当前房间链接：${window.location.origin}/?room=${room}`;
+      }
+    } catch {
+      this.el.lanBox.textContent = '单机/开发模式运行中 · 启动后端服务即可支持同事联机';
+    }
+  }
+
+  private initUI(): void {
+    // 阵营选择
+    document.querySelectorAll('.team-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.team-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.myTeam = (btn.getAttribute('data-team') as Team) || 'blue';
+      });
+    });
+
+    this.el.toggleBots.addEventListener('change', () => {
+      this.sendWs({ type: 'toggleBots', enabled: this.el.toggleBots.checked });
+    });
+
+    this.el.btnPlay.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.startAmbient();
+      this.myName = this.el.inputName.value.trim().slice(0, 14) || this.myName;
+      this.myRoom = this.el.inputRoom.value.trim().toUpperCase().slice(0, 16) || 'ALPHA-1';
+      this.el.sbRoom.textContent = `ROOM: ${this.myRoom}`;
+
+      if (!this.connected) {
+        this.connectWs();
+      } else if (!this.deployed) {
+        this.sendJoin();
+      }
+
+      this.deployed = true;
+      this.el.lobby.classList.add('hidden');
+      this.el.hud.classList.remove('hidden');
+      this.requestPointerLock();
+      this.updateWeaponHud();
+    });
+
+    this.el.btnCopyLink.addEventListener('click', async () => {
+      const room = encodeURIComponent(this.el.inputRoom.value.trim().toUpperCase() || 'ALPHA-1');
+      let shareUrl = `${window.location.origin}/?room=${room}`;
+      try {
+        const res = await fetch('/api/info');
+        const data = (await res.json()) as { port: number; lanIps: string[] };
+        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+          if (data.lanIps.length > 0) {
+            shareUrl = `http://${data.lanIps[0]}:${window.location.port || data.port}/?room=${room}`;
+          }
+        }
+      } catch {
+        // fallback to origin
+      }
+      await navigator.clipboard.writeText(shareUrl).catch(() => {});
+      this.el.btnCopyLink.textContent = '已复制！发给同事即可';
+      setTimeout(() => {
+        this.el.btnCopyLink.textContent = '复制同事联机链接';
+      }, 2200);
+    });
+  }
+
+  private requestPointerLock(): void {
+    try {
+      const req = this.el.canvas.requestPointerLock as unknown as (opts?: { unadjustedMovement?: boolean }) => Promise<void> | void;
+      const result = req.call(this.el.canvas, { unadjustedMovement: true });
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        (result as Promise<void>).catch(() => {
+          try {
+            const fallback = this.el.canvas.requestPointerLock() as unknown as Promise<void> | void;
+            if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+          } catch {
+            // ignore in embedded webviews
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private initInputs(): void {
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.el.canvas;
+      if (!this.pointerLocked && this.deployed) {
+        this.isFiring = false;
+        this.isAds = false;
+        this.el.lobby.classList.remove('hidden');
+        this.el.btnPlay.textContent = '继续战斗 (RESUME)';
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      this.keys.add(e.code);
+      if (e.code === 'Tab' && this.deployed) {
+        e.preventDefault();
+        this.el.scoreboard.classList.remove('hidden');
+      }
+      if (!this.pointerLocked || !this.alive) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.jumpBufferUntil = performance.now() + 140;
+      }
+      if (e.code === 'Digit1') this.switchWeapon('m41x');
+      if (e.code === 'Digit2') this.switchWeapon('vx9');
+      if (e.code === 'Digit3') this.switchWeapon('k88');
+      if (e.code === 'Digit4') this.switchWeapon('p22');
+      if (e.code === 'KeyR') this.startReload();
+      if (e.code === 'KeyQ') this.triggerPulseScan();
+      if ((e.code === 'KeyC' || e.code === 'ControlLeft') && this.keys.has('ShiftLeft')) {
+        this.triggerSlide();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'Tab') {
+        this.el.scoreboard.classList.add('hidden');
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!this.pointerLocked || !this.alive) return;
+      const sens = this.isAds ? 0.0012 : 0.0021;
+      this.yaw -= e.movementX * sens;
+      this.pitch -= e.movementY * sens;
+      this.pitch = Math.max(-Math.PI * 0.47, Math.min(Math.PI * 0.47, this.pitch));
+
+      // Weapon sway
+      this.swayX = THREE.MathUtils.clamp(this.swayX - e.movementX * 0.0005, -0.04, 0.04);
+      this.swayY = THREE.MathUtils.clamp(this.swayY + e.movementY * 0.0005, -0.03, 0.03);
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (!this.deployed) return;
+      if (!this.pointerLocked) {
+        if (this.el.lobby.classList.contains('hidden')) {
+          this.requestPointerLock();
+        }
+        return;
+      }
+      if (!this.alive) return;
+      if (e.button === 0) {
+        this.isFiring = true;
+        this.tryFire();
+      } else if (e.button === 2) {
+        if (!this.isAds) this.sound.playAds(true);
+        this.isAds = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.isFiring = false;
+      if (e.button === 2) {
+        if (this.isAds) this.sound.playAds(false);
+        this.isAds = false;
+      }
+    });
+
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.addEventListener('wheel', (e) => {
+      if (!this.pointerLocked || !this.alive) return;
+      const idx = WEAPON_ORDER.indexOf(this.currentWeapon);
+      const next = (idx + (e.deltaY > 0 ? 1 : -1) + WEAPON_ORDER.length) % WEAPON_ORDER.length;
+      this.switchWeapon(WEAPON_ORDER[next]);
+    });
+  }
+
+  private connectWs(): void {
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const wsUrl = `${proto}://${window.location.host}/ws`;
+    this.ws = new WebSocket(wsUrl);
+
+    this.ws.onopen = () => {
+      this.connected = true;
+      this.sendJoin();
+    };
+
+    this.ws.onmessage = (ev) => {
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(ev.data) as ServerMessage;
+      } catch {
+        return;
+      }
+      this.handleServerMessage(msg);
+    };
+
+    this.ws.onclose = () => {
+      this.connected = false;
+      setTimeout(() => {
+        if (this.deployed) this.connectWs();
+      }, 2000);
+    };
+
+    // Periodic ping
+    setInterval(() => {
+      if (this.connected) {
+        this.sendWs({ type: 'ping', t: performance.now() });
+      }
+    }, 2000);
+  }
+
+  private sendJoin(): void {
+    this.sendWs({
+      type: 'join',
+      name: this.myName,
+      team: this.myTeam,
+      room: this.myRoom,
+      botsEnabled: this.el.toggleBots.checked,
+    });
+  }
+
+  private sendWs(msg: ClientMessage): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  private handleServerMessage(msg: ServerMessage): void {
+    if (msg.type === 'pong') {
+      this.pingMs = Math.round(performance.now() - msg.t);
+      return;
+    }
+
+    if (msg.type === 'welcome') {
+      this.myId = msg.id;
+      this.pos.set(msg.spawn.x, msg.spawn.y, msg.spawn.z);
+      this.yaw = msg.yaw;
+      this.pitch = 0;
+      this.alive = true;
+      this.hp = 100;
+      this.armor = 50;
+      this.updateVitalsHud();
+      return;
+    }
+
+    if (msg.type === 'snapshot') {
+      this.latestSnapshots = msg.players;
+      this.el.scoreBlue.textContent = String(msg.scoreBlue);
+      this.el.scoreRed.textContent = String(msg.scoreRed);
+      this.updateHardpointVisual(msg.hardpoint);
+      this.syncRemoteEntities(msg.players);
+      this.renderScoreboard(msg.players);
+      return;
+    }
+
+    if (msg.type === 'shotFx') {
+      const dx = msg.origin.x - this.pos.x;
+      const dz = msg.origin.z - this.pos.z;
+      const dist = Math.hypot(dx, dz);
+      // 计算相对玩家左右耳的立体声像 (-1 左, +1 右)
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const pan = dist > 0.5 ? (dx * rightX + dz * rightZ) / dist : 0;
+      this.sound.playShot(msg.weapon, dist, pan);
+      this.spawnTracer(msg.origin, msg.hitPoint, WEAPONS[msg.weapon].tracerColor);
+      this.spawnSparks(msg.hitPoint, msg.hitPlayer ? 0xff3b58 : 0xffcc66, 6);
+      return;
+    }
+
+    if (msg.type === 'hitConfirm') {
+      this.sound.playHitmarker(msg.headshot, msg.killed, msg.armorBroken);
+      this.showHitmarker(msg.headshot);
+      if (msg.killed) {
+        this.showKillBanner(msg.headshot ? 'HEADSHOT ELIMINATION +150' : 'TARGET ELIMINATED +100');
+      }
+      return;
+    }
+
+    if (msg.type === 'damaged') {
+      this.hp = msg.hp;
+      this.armor = msg.armor;
+      this.updateVitalsHud();
+      this.sound.playDamaged();
+      this.el.damageVignette.style.opacity = '0.9';
+      clearTimeout(this.damageVignetteTimeout);
+      this.damageVignetteTimeout = window.setTimeout(() => {
+        this.el.damageVignette.style.opacity = '0';
+      }, 200);
+
+      // 计算受击方位并旋转准星旁的红色受击指示弧
+      const dx = msg.attackerPos.x - this.pos.x;
+      const dz = msg.attackerPos.z - this.pos.z;
+      const worldAngle = Math.atan2(-dx, -dz);
+      const relAngle = worldAngle - this.yaw;
+      this.el.damageIndicator.style.transform = `rotate(${-relAngle}rad)`;
+      this.el.damageIndicator.classList.add('show');
+      clearTimeout(this.damageIndTimeout);
+      this.damageIndTimeout = window.setTimeout(() => {
+        this.el.damageIndicator.classList.remove('show');
+      }, 650);
+      return;
+    }
+
+    if (msg.type === 'killed') {
+      this.alive = false;
+      this.isFiring = false;
+      this.isAds = false;
+      this.el.deathOverlay.classList.remove('hidden');
+      this.el.deathKiller.textContent = `被 ${msg.killerName} [${WEAPONS[msg.weapon].shortName}] 击杀`;
+      let left = msg.respawnSeconds;
+      this.el.respawnCountdown.textContent = String(left);
+      clearInterval(this.respawnInterval);
+      this.respawnInterval = window.setInterval(() => {
+        left -= 1;
+        if (left > 0) this.el.respawnCountdown.textContent = String(left);
+        else clearInterval(this.respawnInterval);
+      }, 1000);
+      return;
+    }
+
+    if (msg.type === 'respawn') {
+      this.alive = true;
+      this.hp = 100;
+      this.armor = 50;
+      this.pos.set(msg.pos.x, msg.pos.y, msg.pos.z);
+      this.vel.set(0, 0, 0);
+      this.yaw = msg.yaw;
+      this.pitch = 0;
+      for (const wId of WEAPON_ORDER) {
+        this.ammoMag[wId] = WEAPONS[wId].magSize;
+        this.ammoReserve[wId] = WEAPONS[wId].reserveMax;
+      }
+      this.el.deathOverlay.classList.add('hidden');
+      this.updateVitalsHud();
+      this.updateWeaponHud();
+      return;
+    }
+
+    if (msg.type === 'killFeed') {
+      this.pushKillFeed(msg.event);
+      return;
+    }
+
+    if (msg.type === 'scanPulse') {
+      if (msg.team === this.myTeam) {
+        this.scanActiveUntil = performance.now() + 3200;
+        this.sound.playScanPulse();
+        this.el.scanOverlay.style.opacity = '1';
+        setTimeout(() => {
+          this.el.scanOverlay.style.opacity = '0';
+        }, 450);
+      }
+    }
+  }
+
+  private updateHardpointVisual(hp: HardpointState): void {
+    this.el.hpStatus.textContent = hp.name;
+    this.el.hpTimer.textContent = `${hp.timeLeft}s`;
+    this.lastHardpointPos.set(hp.x, hp.y, hp.z);
+    this.hardpointVisual.group.position.set(hp.x, hp.y, hp.z);
+
+    let color = 0x00e5ff;
+    if (hp.owner === 'blue') color = 0x28a9ff;
+    else if (hp.owner === 'red') color = 0xff3b58;
+    else if (hp.owner === 'contested') color = 0xffb830;
+
+    (this.hardpointVisual.ring.material as THREE.MeshBasicMaterial).color.setHex(color);
+    (this.hardpointVisual.beam.material as THREE.MeshBasicMaterial).color.setHex(color);
+    this.hardpointVisual.light.color.setHex(color);
+  }
+
+  private syncRemoteEntities(players: PlayerSnapshot[]): void {
+    const activeIds = new Set<string>();
+    for (const p of players) {
+      if (p.id === this.myId) continue;
+      activeIds.add(p.id);
+      let ent = this.remoteEntities.get(p.id);
+      if (!ent) {
+        const avatar = createRemoteAvatar(p.name, p.team);
+        avatar.group.position.set(p.x, p.y, p.z);
+        this.scene.add(avatar.group);
+        ent = {
+          snapshot: p,
+          avatar,
+          targetPos: new THREE.Vector3(p.x, p.y, p.z),
+          targetYaw: p.yaw,
+          walkPhase: Math.random() * Math.PI * 2,
+        };
+        this.remoteEntities.set(p.id, ent);
+      } else {
+        ent.snapshot = p;
+        ent.targetPos.set(p.x, p.y, p.z);
+        ent.targetYaw = p.yaw;
+      }
+      ent.avatar.group.visible = p.alive;
+    }
+
+    for (const [id, ent] of this.remoteEntities.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(ent.avatar.group);
+        this.remoteEntities.delete(id);
+      }
+    }
+  }
+
+  private renderScoreboard(players: PlayerSnapshot[]): void {
+    if (this.el.scoreboard.classList.contains('hidden')) return;
+    const renderTeam = (team: Team, tbody: HTMLElement) => {
+      const list = players.filter((p) => p.team === team).sort((a, b) => b.score - a.score);
+      tbody.innerHTML = list
+        .map(
+          (p) =>
+            `<tr style="${p.id === this.myId ? 'background:rgba(56,232,255,0.14);font-weight:700;' : ''}">
+              <td>${p.name}${p.isBot ? ' <span style="opacity:0.45;font-size:10px">[AI]</span>' : ''}</td>
+              <td>${p.kills}</td>
+              <td>${p.deaths}</td>
+              <td>${p.score}</td>
+            </tr>`
+        )
+        .join('');
+    };
+    renderTeam('blue', this.el.sbBlue);
+    renderTeam('red', this.el.sbRed);
+  }
+
+  private switchWeapon(wId: WeaponId): void {
+    if (this.currentWeapon === wId) return;
+    this.reloadingUntil = 0;
+    this.el.reloadWrap.classList.add('hidden');
+    const prev = this.viewModels[this.currentWeapon];
+    if (prev) prev.root.visible = false;
+    this.currentWeapon = wId;
+    const next = this.viewModels[wId];
+    if (next) next.root.visible = true;
+    this.sound.playWeaponSwitch();
+    this.updateWeaponHud();
+  }
+
+  private startReload(): void {
+    const spec = WEAPONS[this.currentWeapon];
+    if (this.reloadingUntil > performance.now()) return;
+    if (this.ammoMag[this.currentWeapon] >= spec.magSize || this.ammoReserve[this.currentWeapon] <= 0) return;
+
+    this.reloadingUntil = performance.now() + spec.reloadTime * 1000;
+    this.sound.playReload(spec.reloadTime);
+    this.el.reloadWrap.classList.remove('hidden');
+  }
+
+  private triggerSlide(): void {
+    const now = performance.now();
+    if (!this.grounded || now < this.slideCooldownUntil) return;
+    this.slideUntil = now + 580;
+    this.slideCooldownUntil = now + 1800;
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.slideDir.copy(forward).normalize();
+    this.sound.playSlide();
+  }
+
+  private triggerPulseScan(): void {
+    const now = performance.now();
+    if (now < this.scanCooldownUntil) return;
+    this.scanCooldownUntil = now + 10000;
+    this.scanActiveUntil = now + 3200;
+    this.sound.playScanPulse();
+    this.el.scanOverlay.style.opacity = '1';
+    setTimeout(() => {
+      this.el.scanOverlay.style.opacity = '0';
+    }, 450);
+    this.sendWs({ type: 'scan' });
+  }
+
+  private tryFire(): void {
+    const now = performance.now();
+    const spec = WEAPONS[this.currentWeapon];
+    if (this.reloadingUntil > now) return;
+    if (now - this.lastShotTime < 60000 / spec.rpm) return;
+
+    if (this.ammoMag[this.currentWeapon] <= 0) {
+      this.startReload();
+      return;
+    }
+
+    this.lastShotTime = now;
+    this.ammoMag[this.currentWeapon] -= 1;
+    this.updateWeaponHud();
+
+    // 声音与枪口焰
+    this.sound.playShot(this.currentWeapon, 0);
+    this.muzzleFlashUntil = now + 45;
+    this.recoilKickZ = Math.min(0.14, this.recoilKickZ + spec.recoilKickZ);
+    this.recoilPitchOffset = Math.min(0.12, this.recoilPitchOffset + spec.recoilPitch * 0.65);
+    this.pitch = Math.min(Math.PI * 0.47, this.pitch + spec.recoilPitch);
+    this.yaw += (Math.random() - 0.5) * spec.recoilYaw;
+    this.crosshairSpread = Math.min(26, this.crosshairSpread + 7);
+
+    // 精确射线检测（地图 + 敌方干员 Hitbox）
+    const originVec = this.camera.position.clone();
+    const dirVec = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+
+    const spread = this.isAds ? spec.spreadAds : spec.spreadHip;
+    dirVec.x += (Math.random() - 0.5) * spread;
+    dirVec.y += (Math.random() - 0.5) * spread;
+    dirVec.z += (Math.random() - 0.5) * spread;
+    dirVec.normalize();
+
+    const mapHit = raycastMap(originVec, dirVec, spec.range);
+    let bestDist = mapHit.dist;
+    let finalPoint: Vec3 = mapHit.point;
+    let hitTargetId: string | undefined;
+    let headshot = false;
+
+    const raycaster = new THREE.Raycaster(originVec, dirVec, 0.2, bestDist);
+    for (const [id, ent] of this.remoteEntities.entries()) {
+      if (!ent.snapshot.alive || ent.snapshot.team === this.myTeam) continue;
+      const headHits = raycaster.intersectObject(ent.avatar.headMesh, false);
+      if (headHits.length > 0 && headHits[0].distance < bestDist) {
+        bestDist = headHits[0].distance;
+        finalPoint = { x: headHits[0].point.x, y: headHits[0].point.y, z: headHits[0].point.z };
+        hitTargetId = id;
+        headshot = true;
+      }
+      const bodyHits = raycaster.intersectObject(ent.avatar.bodyMesh, false);
+      if (bodyHits.length > 0 && bodyHits[0].distance < bestDist) {
+        bestDist = bodyHits[0].distance;
+        finalPoint = { x: bodyHits[0].point.x, y: bodyHits[0].point.y, z: bodyHits[0].point.z };
+        hitTargetId = id;
+        headshot = false;
+      }
+    }
+
+    // 弹道曳光起点（偏右下枪口视觉位）
+    const rightVec = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const tracerStart = originVec
+      .clone()
+      .addScaledVector(dirVec, 0.9)
+      .addScaledVector(rightVec, this.isAds ? 0 : 0.14)
+      .addScaledVector(upVec, -0.09);
+
+    this.spawnTracer(tracerStart, finalPoint, spec.tracerColor);
+    this.spawnSparks(finalPoint, hitTargetId ? 0xff3b58 : spec.tracerColor, hitTargetId ? 10 : 6);
+
+    this.sendWs({
+      type: 'shoot',
+      origin: { x: originVec.x, y: originVec.y, z: originVec.z },
+      dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
+      weapon: this.currentWeapon,
+      hitTargetId,
+      headshot,
+      hitPoint: finalPoint,
+    });
+
+    if (this.ammoMag[this.currentWeapon] === 0) {
+      this.startReload();
+    }
+  }
+
+  private spawnTracer(start: Vec3, end: Vec3, color: number): void {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(start.x, start.y, start.z),
+      new THREE.Vector3(end.x, end.y, end.z),
+    ]);
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.tracers.push({ line, expiresAt: performance.now() + 75 });
+  }
+
+  private spawnSparks(point: Vec3, color: number, count: number): void {
+    const mat = new THREE.MeshBasicMaterial({ color });
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(this.sparkGeo, mat);
+      mesh.position.set(point.x, point.y, point.z);
+      this.scene.add(mesh);
+      this.sparks.push({
+        mesh,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 6,
+          1.5 + Math.random() * 4.5,
+          (Math.random() - 0.5) * 6
+        ),
+        expiresAt: performance.now() + 260 + Math.random() * 180,
+      });
+    }
+  }
+
+  private showHitmarker(headshot: boolean): void {
+    this.el.hitmarker.classList.toggle('headshot', headshot);
+    this.el.hitmarker.classList.add('show');
+    clearTimeout(this.hitmarkerTimeout);
+    this.hitmarkerTimeout = window.setTimeout(() => {
+      this.el.hitmarker.classList.remove('show');
+    }, 110);
+  }
+
+  private showKillBanner(text: string): void {
+    this.el.killBanner.textContent = text;
+    this.el.killBanner.classList.remove('hidden');
+    clearTimeout(this.killBannerTimeout);
+    this.killBannerTimeout = window.setTimeout(() => {
+      this.el.killBanner.classList.add('hidden');
+    }, 1400);
+  }
+
+  private pushKillFeed(ev: KillFeedEvent): void {
+    const item = document.createElement('div');
+    item.className = 'kf-item';
+    const kCls = ev.killerTeam === 'blue' ? 'kf-blue' : 'kf-red';
+    const vCls = ev.victimTeam === 'blue' ? 'kf-blue' : 'kf-red';
+    item.innerHTML = `<span class="${kCls}">${ev.killerName}</span>
+      <span class="kf-weap">${WEAPONS[ev.weapon].shortName}</span>
+      ${ev.headshot ? '<span class="kf-hs">⌖</span>' : ''}
+      <span class="${vCls}">${ev.victimName}</span>`;
+    this.el.killFeed.prepend(item);
+    while (this.el.killFeed.children.length > 5) {
+      this.el.killFeed.lastChild?.remove();
+    }
+    setTimeout(() => item.remove(), 5500);
+  }
+
+  private updateVitalsHud(): void {
+    this.el.hpBar.style.width = `${Math.max(0, this.hp)}%`;
+    this.el.hpNum.textContent = String(Math.max(0, Math.round(this.hp)));
+    this.el.armorBar.style.width = `${Math.max(0, (this.armor / 50) * 100)}%`;
+    this.el.armorNum.textContent = String(Math.max(0, Math.round(this.armor)));
+  }
+
+  private updateWeaponHud(): void {
+    const spec = WEAPONS[this.currentWeapon];
+    this.el.weaponName.textContent = spec.name;
+    this.el.ammoMag.textContent = String(this.ammoMag[this.currentWeapon]);
+    this.el.ammoReserve.textContent = String(this.ammoReserve[this.currentWeapon]);
+    this.el.weaponSlots.querySelectorAll('.w-slot').forEach((el) => {
+      const slot = Number(el.getAttribute('data-slot'));
+      el.classList.toggle('active', slot === spec.slot);
+    });
+  }
+
+  private updateLocalPlayer(dt: number, now: number): void {
+    if (!this.deployed) {
+      // 大厅背景电影感缓慢环绕轨道前哨俯瞰镜头
+      this.lobbyOrbitAngle += dt * 0.14;
+      this.camera.position.set(
+        Math.cos(this.lobbyOrbitAngle) * 28,
+        13.5,
+        Math.sin(this.lobbyOrbitAngle) * 28
+      );
+      this.camera.lookAt(0, 2.5, 0);
+      return;
+    }
+
+    if (!this.alive) return;
+
+    // 自动武器连发
+    if (this.isFiring && WEAPONS[this.currentWeapon].automatic) {
+      this.tryFire();
+    }
+
+    // 换弹进度更新
+    if (this.reloadingUntil > 0) {
+      const spec = WEAPONS[this.currentWeapon];
+      const rem = this.reloadingUntil - now;
+      if (rem <= 0) {
+        this.reloadingUntil = 0;
+        const need = spec.magSize - this.ammoMag[this.currentWeapon];
+        const take = Math.min(need, this.ammoReserve[this.currentWeapon]);
+        this.ammoMag[this.currentWeapon] += take;
+        this.ammoReserve[this.currentWeapon] -= take;
+        this.el.reloadWrap.classList.add('hidden');
+        this.updateWeaponHud();
+      } else {
+        const pct = (1 - rem / (spec.reloadTime * 1000)) * 100;
+        this.el.reloadFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      }
+    }
+
+    // 移动输入
+    const isSliding = now < this.slideUntil;
+    const isCrouching = isSliding || this.keys.has('KeyC') || this.keys.has('ControlLeft');
+    const isSprinting =
+      this.keys.has('ShiftLeft') && this.keys.has('KeyW') && !this.isAds && !isCrouching;
+
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const moveDir = new THREE.Vector3();
+
+    if (this.pointerLocked) {
+      if (this.keys.has('KeyW')) moveDir.add(forward);
+      if (this.keys.has('KeyS')) moveDir.sub(forward);
+      if (this.keys.has('KeyD')) moveDir.add(right);
+      if (this.keys.has('KeyA')) moveDir.sub(right);
+    }
+
+    let speed = isCrouching ? 2.6 : isSprinting ? 7.2 : this.isAds ? 3.2 : 4.8;
+    if (isSliding) {
+      moveDir.copy(this.slideDir);
+      speed = 8.4;
+    } else if (moveDir.lengthSq() > 0) {
+      moveDir.normalize();
+    }
+
+    const accel = this.grounded ? 18 : 5;
+    this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * speed, Math.min(1, accel * dt));
+    this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * speed, Math.min(1, accel * dt));
+
+    if (this.grounded) {
+      this.coyoteUntil = now + 120;
+    }
+
+    const wantJump = this.pointerLocked && (this.jumpBufferUntil > now || this.keys.has('Space'));
+    if (wantJump && now <= this.coyoteUntil) {
+      this.vel.y = 8.8;
+      this.grounded = false;
+      this.coyoteUntil = 0;
+      this.jumpBufferUntil = 0;
+      this.sound.playJump();
+    }
+
+    const wasGrounded = this.grounded;
+    const prevVy = this.vel.y;
+    const playerHeight = isCrouching ? 1.15 : 1.78;
+    const res = stepPlayerPhysics(
+      this.pos.x,
+      this.pos.y,
+      this.pos.z,
+      this.vel.x,
+      this.vel.y,
+      this.vel.z,
+      dt,
+      playerHeight
+    );
+    this.pos.set(res.x, res.y, res.z);
+    this.vel.y = res.vy;
+    this.grounded = res.grounded;
+
+    // 落地瞬间冲击反馈（相机轻微下沉回弹 + 混凝土/金属落地音效）
+    const surface = this.pos.y > 0.25 ? 'metal' : 'concrete';
+    if (!wasGrounded && this.grounded && prevVy < -3.0) {
+      this.landingDip = Math.min(0.18, Math.abs(prevVy) * 0.014);
+      this.sound.playLand(Math.abs(prevVy), surface);
+    }
+    this.landingDip = THREE.MathUtils.lerp(this.landingDip, 0, Math.min(1, dt * 14));
+
+    // 脚步声与视角微倾（区分蹲行/步行/冲刺 + 混凝土/金属甲板）
+    const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+    if (this.grounded && horizSpeed > 1.0 && !isSliding) {
+      this.bobTime += dt * (isSprinting ? 13 : isCrouching ? 6.5 : 9);
+      const stepInterval = isSprinting ? 300 : isCrouching ? 560 : 430;
+      if (now - this.lastFootstepAt > stepInterval) {
+        this.lastFootstepAt = now;
+        const gait = isSprinting ? 'sprint' : isCrouching ? 'crouch' : 'walk';
+        this.sound.playFootstep(gait, surface);
+      }
+    }
+
+    const targetRoll = isSliding
+      ? -0.14
+      : (this.keys.has('KeyA') ? 0.022 : 0) - (this.keys.has('KeyD') ? 0.022 : 0);
+    this.cameraRoll = THREE.MathUtils.lerp(this.cameraRoll, targetRoll, Math.min(1, dt * 10));
+
+    const eyeY = isCrouching ? 1.02 : 1.62;
+    const bobOffset = this.grounded && horizSpeed > 1.2 && !this.isAds ? Math.sin(this.bobTime) * 0.045 : 0;
+    this.camera.position.set(this.pos.x, this.pos.y + eyeY + bobOffset - this.landingDip, this.pos.z);
+    this.camera.rotation.set(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
+
+    // ADS FOV 平滑缩放与狙击镜显示
+    const spec = WEAPONS[this.currentWeapon];
+    const targetAds = this.isAds && this.reloadingUntil === 0 ? 1 : 0;
+    this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, targetAds, Math.min(1, dt * spec.adsSpeed));
+    const targetFov = THREE.MathUtils.lerp(isSprinting ? 82 : 76, spec.adsFov, this.adsBlend);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const useSniperScope = this.currentWeapon === 'k88' && this.adsBlend > 0.72;
+    this.el.sniperScope.classList.toggle('active', useSniperScope);
+    this.el.crosshair.style.opacity = this.adsBlend > 0.55 ? '0' : '1';
+    this.crosshairSpread = Math.max(0, this.crosshairSpread - dt * 38);
+    const gap = Math.round(7 + this.crosshairSpread + (horizSpeed > 2 ? 4 : 0));
+    this.el.crosshair.style.setProperty('--ch-gap', `${gap}px`);
+
+    // 更新第一人称武器程序化动画
+    const vm = this.viewModels[this.currentWeapon];
+    if (vm) {
+      vm.root.visible = !useSniperScope;
+      this.recoilKickZ = THREE.MathUtils.lerp(this.recoilKickZ, 0, Math.min(1, dt * 16));
+      this.recoilPitchOffset = THREE.MathUtils.lerp(this.recoilPitchOffset, 0, Math.min(1, dt * 14));
+      this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 10));
+      this.swayY = THREE.MathUtils.lerp(this.swayY, 0, Math.min(1, dt * 10));
+
+      const basePos = new THREE.Vector3().lerpVectors(vm.hipPos, vm.adsPos, this.adsBlend);
+      const bobX = (1 - this.adsBlend) * Math.cos(this.bobTime * 0.5) * 0.012 * Math.min(1, horizSpeed / 5);
+      const bobY = (1 - this.adsBlend) * Math.abs(Math.sin(this.bobTime * 0.5)) * 0.014 * Math.min(1, horizSpeed / 5);
+
+      vm.root.position.set(
+        basePos.x + this.swayX * (1 - this.adsBlend * 0.7) + bobX,
+        basePos.y + this.swayY * (1 - this.adsBlend * 0.7) - bobY,
+        basePos.z + this.recoilKickZ
+      );
+
+      // 换弹倾斜 / 战术冲刺上举
+      let rx = this.recoilPitchOffset;
+      let ry = 0;
+      let rz = 0;
+      if (this.reloadingUntil > now) {
+        rx -= 0.45;
+        rz += 0.55;
+      } else if (isSprinting) {
+        rx += 0.28;
+        ry += 0.42;
+      }
+      vm.root.rotation.set(rx, ry, rz);
+
+      const flashActive = now < this.muzzleFlashUntil;
+      vm.muzzleFlash.visible = flashActive;
+      if (flashActive) {
+        vm.muzzleFlash.rotation.z = Math.random() * Math.PI;
+        vm.muzzleLight.intensity = 10;
+      } else {
+        vm.muzzleLight.intensity = 0;
+      }
+    }
+
+    // 技能与跳跃状态 HUD
+    const scanRem = Math.max(0, (this.scanCooldownUntil - now) / 1000);
+    this.el.scanCd.textContent = scanRem > 0 ? `${scanRem.toFixed(1)}s` : 'RDY';
+    const slideRem = Math.max(0, (this.slideCooldownUntil - now) / 1000);
+    this.el.slideCd.textContent = slideRem > 0 ? `${slideRem.toFixed(1)}s` : 'RDY';
+    this.el.jumpStatus.textContent = this.grounded ? 'RDY' : 'AIR';
+    this.el.abilityJump.classList.toggle('active-state', !this.grounded);
+
+    // 以 30Hz 向权威服务器发送本地状态
+    if (this.connected && now - this.lastStateSendAt >= 33) {
+      this.lastStateSendAt = now;
+      this.sendWs({
+        type: 'state',
+        x: this.pos.x,
+        y: this.pos.y,
+        z: this.pos.z,
+        yaw: this.yaw,
+        pitch: this.pitch,
+        vx: this.vel.x,
+        vy: this.vel.y,
+        vz: this.vel.z,
+        crouching: isCrouching,
+        sliding: isSliding,
+        weapon: this.currentWeapon,
+      });
+    }
+  }
+
+  private updateRemoteAndFx(dt: number, now: number): void {
+    const scanOn = now < this.scanActiveUntil;
+
+    for (const ent of this.remoteEntities.values()) {
+      const grp = ent.avatar.group;
+      const prevX = grp.position.x;
+      const prevZ = grp.position.z;
+      grp.position.lerp(ent.targetPos, Math.min(1, dt * 14));
+      grp.rotation.y = ent.targetYaw;
+
+      const moved = Math.hypot(grp.position.x - prevX, grp.position.z - prevZ);
+      if (moved > 0.005) {
+        ent.walkPhase += dt * 12;
+        ent.avatar.leftLeg.rotation.x = Math.sin(ent.walkPhase) * 0.55;
+        ent.avatar.rightLeg.rotation.x = -Math.sin(ent.walkPhase) * 0.55;
+      } else {
+        ent.avatar.leftLeg.rotation.x *= 0.85;
+        ent.avatar.rightLeg.rotation.x *= 0.85;
+      }
+
+      // 脉冲扫描透视敌方轮廓
+      const isEnemy = ent.snapshot.team !== this.myTeam;
+      const dist = grp.position.distanceTo(this.pos);
+      ent.avatar.scanOutline.visible = scanOn && isEnemy && ent.snapshot.alive && dist < 32;
+    }
+
+    // 清理过期弹道曳光
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      if (now >= this.tracers[i].expiresAt) {
+        this.scene.remove(this.tracers[i].line);
+        this.tracers[i].line.geometry.dispose();
+        (this.tracers[i].line.material as THREE.Material).dispose();
+        this.tracers.splice(i, 1);
+      }
+    }
+
+    // 更新火花粒子
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const sp = this.sparks[i];
+      if (now >= sp.expiresAt) {
+        this.scene.remove(sp.mesh);
+        this.sparks.splice(i, 1);
+      } else {
+        sp.vel.y -= 16 * dt;
+        sp.mesh.position.addScaledVector(sp.vel, dt);
+      }
+    }
+
+    // 热点光圈缓慢旋转
+    this.hardpointVisual.ring.rotation.z += dt * 0.6;
+  }
+
+  private animate = (): void => {
+    requestAnimationFrame(this.animate);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.prevFrameTime) / 1000);
+    this.prevFrameTime = now;
+
+    this.fpsFrames++;
+    if (now - this.fpsLastCheck >= 500) {
+      this.currentFps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastCheck));
+      this.fpsFrames = 0;
+      this.fpsLastCheck = now;
+      this.el.netInfo.textContent = `PING ${this.pingMs}ms · ${this.currentFps} FPS`;
+    }
+
+    this.updateLocalPlayer(dt, now);
+    this.updateRemoteAndFx(dt, now);
+    if (this.deployed) {
+      this.renderMinimap(now);
+    }
+
+    // 渲染主世界（带 UnrealBloom 后处理）+ 独立深度层渲染第一人称武器（绝不穿墙）
+    this.renderer.clear();
+    this.composer.render();
+    if (this.deployed && this.alive) {
+      this.renderer.clearDepth();
+      this.renderer.render(this.weaponScene, this.weaponCamera);
+    }
+  };
+
+  private renderMinimap(now: number): void {
+    const ctx = this.el.minimap.getContext('2d');
+    if (!ctx) return;
+    const w = this.el.minimap.width;
+    const h = this.el.minimap.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const scale = 2.0; // 1m = 2px
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 雷达同心圆网格
+    ctx.strokeStyle = 'rgba(56, 232, 255, 0.14)';
+    ctx.lineWidth = 1;
+    for (const r of [24, 48, 72]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 相对坐标转换（让玩家朝向永远指向上方）
+    const cosY = Math.cos(this.yaw);
+    const sinY = Math.sin(this.yaw);
+    const toRadar = (wx: number, wz: number) => {
+      const dx = wx - this.pos.x;
+      const dz = wz - this.pos.z;
+      const rx = dx * cosY - dz * sinY;
+      const rz = dx * sinY + dz * cosY;
+      return { x: cx + rx * scale, y: cy + rz * scale };
+    };
+
+    // 绘制热点圈
+    const hpPt = toRadar(this.lastHardpointPos.x, this.lastHardpointPos.z);
+    ctx.strokeStyle = 'rgba(56, 232, 255, 0.75)';
+    ctx.fillStyle = 'rgba(56, 232, 255, 0.16)';
+    ctx.beginPath();
+    ctx.arc(hpPt.x, hpPt.y, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 绘制队友（常亮）与脉冲扫描/近距离敌人
+    const scanOn = now < this.scanActiveUntil;
+    for (const ent of this.remoteEntities.values()) {
+      const p = ent.snapshot;
+      if (!p.alive) continue;
+      const isMate = p.team === this.myTeam;
+      if (!isMate && !scanOn && ent.avatar.group.position.distanceTo(this.pos) > 16) continue;
+      const pt = toRadar(ent.avatar.group.position.x, ent.avatar.group.position.z);
+      ctx.fillStyle = isMate ? '#38d9ff' : '#ff3b58';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, isMate ? 3.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 玩家视野扇形 + 中心三角箭头
+    ctx.fillStyle = 'rgba(56, 232, 255, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 42, -Math.PI * 0.72, -Math.PI * 0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 6);
+    ctx.lineTo(cx - 4.5, cy + 5);
+    ctx.lineTo(cx + 4.5, cy + 5);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+new VanguardGame();
