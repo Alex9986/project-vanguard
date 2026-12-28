@@ -6,9 +6,12 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   WEAPONS,
   type ClientMessage,
+  type GrenadeSnapshot,
   type HardpointState,
+  type MatchOverData,
   type PlayerSnapshot,
   type ServerMessage,
+  type ShieldSnapshot,
   type Team,
   type Vec3,
   type WeaponId,
@@ -17,27 +20,43 @@ import { HARDPOINTS, MAP_BOXES, MAP_HALF_SIZE, SPAWN_POINTS, raycastMap } from '
 
 const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
+const MATCH_TARGET_SCORE = 250;
 
 interface ServerPlayer extends PlayerSnapshot {
   ws?: WebSocket;
   respawnAt: number;
   lastShotAt: number;
   lastScanAt: number;
-  // Bot AI fields
+  lastGrenadeAt: number;
+  lastShieldAt: number;
   botTargetPos?: Vec3;
   botNextThinkAt?: number;
   botStrafeDir?: number;
 }
 
+interface ServerGrenade extends GrenadeSnapshot {
+  vx: number;
+  vy: number;
+  vz: number;
+  explodeAt: number;
+}
+
+interface ServerShield extends ShieldSnapshot {
+  expiresAt: number;
+}
+
 interface RoomState {
   id: string;
   players: Map<string, ServerPlayer>;
+  grenades: ServerGrenade[];
+  shields: ServerShield[];
   scoreBlue: number;
   scoreRed: number;
   hardpointIndex: number;
   hardpointTimer: number;
   hardpointOwner: Team | 'contested' | 'neutral';
   botsEnabled: boolean;
+  matchEndUntil: number;
   lastTickAt: number;
 }
 
@@ -66,12 +85,15 @@ function getOrCreateRoom(roomId: string, botsEnabled: boolean): RoomState {
     room = {
       id: key,
       players: new Map(),
+      grenades: [],
+      shields: [],
       scoreBlue: 0,
       scoreRed: 0,
       hardpointIndex: 0,
       hardpointTimer: 60,
       hardpointOwner: 'neutral',
       botsEnabled,
+      matchEndUntil: 0,
       lastTickAt: Date.now(),
     };
     rooms.set(key, room);
@@ -112,7 +134,6 @@ function syncBots(room: RoomState): void {
   const humansBlue = [...room.players.values()].filter((p) => !p.isBot && p.team === 'blue').length;
   const humansRed = [...room.players.values()].filter((p) => !p.isBot && p.team === 'red').length;
 
-  // Target 4 per team when bots enabled, 0 bots when disabled
   const targetBlueBots = room.botsEnabled ? Math.max(0, 4 - humansBlue) : 0;
   const targetRedBots = room.botsEnabled ? Math.max(0, 4 - humansRed) : 0;
 
@@ -152,6 +173,8 @@ function syncBots(room: RoomState): void {
         respawnAt: 0,
         lastShotAt: 0,
         lastScanAt: 0,
+        lastGrenadeAt: 0,
+        lastShieldAt: 0,
         botStrafeDir: Math.random() > 0.5 ? 1 : -1,
         botNextThinkAt: 0,
       };
@@ -169,15 +192,21 @@ function applyDamage(
   room: RoomState,
   attacker: ServerPlayer,
   victim: ServerPlayer,
-  weapon: WeaponId,
-  headshot: boolean
+  weapon: WeaponId | 'frag',
+  headshot: boolean,
+  customDamage?: number,
+  hitPoint?: Vec3
 ): void {
-  if (!victim.alive || !attacker.alive || attacker.team === victim.team) return;
-  const spec = WEAPONS[weapon];
-  const rawDmg = Math.round(spec.damage * (headshot ? spec.headshotMult : 1));
+  if (!victim.alive || room.matchEndUntil > 0) return;
+  if (attacker.id !== victim.id && attacker.team === victim.team) return;
+
+  const rawDmg =
+    customDamage ??
+    Math.round(WEAPONS[weapon as WeaponId].damage * (headshot ? WEAPONS[weapon as WeaponId].headshotMult : 1));
 
   let remaining = rawDmg;
   let armorBroken = false;
+  const hitArmor = victim.armor > 0;
   if (victim.armor > 0) {
     const absorbed = Math.min(victim.armor, Math.ceil(remaining * 0.65));
     victim.armor -= absorbed;
@@ -188,14 +217,18 @@ function applyDamage(
 
   const killed = victim.hp <= 0;
 
-  sendMsg(attacker.ws, {
-    type: 'hitConfirm',
-    targetId: victim.id,
-    damage: rawDmg,
-    headshot,
-    killed,
-    armorBroken,
-  });
+  if (attacker.id !== victim.id) {
+    sendMsg(attacker.ws, {
+      type: 'hitConfirm',
+      targetId: victim.id,
+      damage: rawDmg,
+      headshot,
+      killed,
+      armorBroken,
+      hitArmor,
+      hitPoint: hitPoint ?? { x: victim.x, y: victim.y + (headshot ? 1.65 : 1.15), z: victim.z },
+    });
+  }
 
   sendMsg(victim.ws, {
     type: 'damaged',
@@ -210,10 +243,12 @@ function applyDamage(
     victim.alive = false;
     victim.deaths += 1;
     victim.respawnAt = Date.now() + 3000;
-    attacker.kills += 1;
-    attacker.score += headshot ? 150 : 100;
-    if (attacker.team === 'blue') room.scoreBlue += 2;
-    else room.scoreRed += 2;
+    if (attacker.id !== victim.id) {
+      attacker.kills += 1;
+      attacker.score += headshot ? 150 : weapon === 'frag' ? 125 : 100;
+      if (attacker.team === 'blue') room.scoreBlue += 2;
+      else room.scoreRed += 2;
+    }
 
     sendMsg(victim.ws, {
       type: 'killed',
@@ -269,6 +304,68 @@ function isBlockedXZ(x: number, z: number, radius = 0.55): boolean {
   return false;
 }
 
+function updateGrenades(room: RoomState, dt: number, now: number): void {
+  const gravity = 20;
+  for (let i = room.grenades.length - 1; i >= 0; i--) {
+    const g = room.grenades[i];
+    g.vy -= gravity * dt;
+
+    const nx = g.x + g.vx * dt;
+    const nz = g.z + g.vz * dt;
+    if (isBlockedXZ(nx, g.z, 0.2)) {
+      g.vx = -g.vx * 0.45;
+    } else {
+      g.x = nx;
+    }
+    if (isBlockedXZ(g.x, nz, 0.2)) {
+      g.vz = -g.vz * 0.45;
+    } else {
+      g.z = nz;
+    }
+
+    g.y += g.vy * dt;
+    if (g.y < 0.16) {
+      g.y = 0.16;
+      g.vy = Math.abs(g.vy) > 1.8 ? -g.vy * 0.42 : 0;
+      g.vx *= 0.72;
+      g.vz *= 0.72;
+    }
+
+    if (now >= g.explodeAt) {
+      const radius = 8.5;
+      const pos: Vec3 = { x: g.x, y: g.y, z: g.z };
+      broadcast(room, { type: 'explosion', pos, radius });
+
+      const owner = room.players.get(g.ownerId);
+      if (owner) {
+        for (const p of room.players.values()) {
+          if (!p.alive) continue;
+          if (p.team === owner.team && p.id !== owner.id) continue;
+          const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
+          if (dist <= radius) {
+            const falloff = 1 - dist / radius;
+            const dmg = Math.round(35 + falloff * 110);
+            applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
+          }
+        }
+      }
+
+      // 爆炸也会重创范围内的敌方全息能量盾
+      for (let s = room.shields.length - 1; s >= 0; s--) {
+        const sh = room.shields[s];
+        if (sh.team === g.team) continue;
+        const dist = Math.hypot(sh.x - g.x, sh.z - g.z);
+        if (dist <= radius) {
+          sh.hp -= 160;
+          if (sh.hp <= 0) room.shields.splice(s, 1);
+        }
+      }
+
+      room.grenades.splice(i, 1);
+    }
+  }
+}
+
 function updateBots(room: RoomState, dt: number, now: number): void {
   const hpDef = HARDPOINTS[room.hardpointIndex];
   const players = [...room.players.values()];
@@ -276,7 +373,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
   for (const bot of players) {
     if (!bot.isBot || !bot.alive) continue;
 
-    // Find closest visible enemy
     let closestEnemy: ServerPlayer | null = null;
     let closestDist = 36;
     const botEye: Vec3 = { x: bot.x, y: bot.y + 1.55, z: bot.z };
@@ -294,7 +390,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
     }
 
     if (closestEnemy) {
-      // Aim & strafe
       const dx = closestEnemy.x - bot.x;
       const dz = closestEnemy.z - bot.z;
       const dy = closestEnemy.y - bot.y;
@@ -306,7 +401,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         bot.botNextThinkAt = now + 700 + Math.random() * 900;
       }
 
-      // Strafe perpendicular
       const speed = 3.6;
       const perpX = Math.cos(bot.yaw) * (bot.botStrafeDir || 1);
       const perpZ = -Math.sin(bot.yaw) * (bot.botStrafeDir || 1);
@@ -315,7 +409,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       if (!isBlockedXZ(nx, bot.z)) bot.x = nx;
       if (!isBlockedXZ(bot.x, nz)) bot.z = nz;
 
-      // Shoot with realistic cadence & imperfect accuracy
       const fireInterval = bot.weapon === 'k88' ? 950 : 280;
       if (now - bot.lastShotAt > fireInterval + Math.random() * 140) {
         bot.lastShotAt = now;
@@ -331,7 +424,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         dir.y /= len;
         dir.z /= len;
 
-        // Accuracy roll (balanced so bots feel fun, not aimbot)
         const hitChance = Math.max(0.14, 0.44 - closestDist * 0.008);
         const didHit = Math.random() < hitChance;
         const isHead = didHit && Math.random() < 0.16;
@@ -354,11 +446,10 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         });
 
         if (didHit) {
-          applyDamage(room, bot, closestEnemy, bot.weapon, isHead);
+          applyDamage(room, bot, closestEnemy, bot.weapon, isHead, undefined, hitPoint);
         }
       }
     } else {
-      // Patrol toward hardpoint or tactical waypoints
       if (!bot.botTargetPos || Math.hypot(bot.botTargetPos.x - bot.x, bot.botTargetPos.z - bot.z) < 2.2) {
         bot.botTargetPos = {
           x: hpDef.x + (Math.random() - 0.5) * 14,
@@ -387,7 +478,6 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         moved = true;
       }
       if (!moved) {
-        // Pick fresh detour waypoint
         bot.botTargetPos = {
           x: (Math.random() - 0.5) * 56,
           y: 0,
@@ -398,20 +488,89 @@ function updateBots(room: RoomState, dt: number, now: number): void {
   }
 }
 
+function triggerMatchOver(room: RoomState, winner: Team, now: number): void {
+  room.matchEndUntil = now + 8000;
+  const sorted = [...room.players.values()].sort((a, b) => b.score - a.score || b.kills - a.kills);
+  const top = sorted[0] || { name: 'VANGUARD', team: winner, kills: 0, deaths: 0, score: 0 };
+  const data: MatchOverData = {
+    winner,
+    scoreBlue: Math.floor(room.scoreBlue),
+    scoreRed: Math.floor(room.scoreRed),
+    nextMatchSeconds: 8,
+    mvp: {
+      name: top.name,
+      team: top.team,
+      kills: top.kills,
+      deaths: top.deaths,
+      score: top.score,
+    },
+    topPlayers: sorted.slice(0, 6).map((p) => ({
+      name: p.name,
+      team: p.team,
+      kills: p.kills,
+      deaths: p.deaths,
+      score: p.score,
+    })),
+  };
+  broadcast(room, { type: 'matchOver', data });
+}
+
+function resetMatch(room: RoomState): void {
+  room.scoreBlue = 0;
+  room.scoreRed = 0;
+  room.hardpointIndex = 0;
+  room.hardpointTimer = 60;
+  room.hardpointOwner = 'neutral';
+  room.grenades = [];
+  room.shields = [];
+  room.matchEndUntil = 0;
+
+  for (const p of room.players.values()) {
+    const sp = pickSpawn(p.team);
+    p.x = sp.pos.x;
+    p.y = sp.pos.y;
+    p.z = sp.pos.z;
+    p.yaw = sp.yaw;
+    p.pitch = 0;
+    p.hp = 100;
+    p.armor = 50;
+    p.alive = true;
+    p.kills = 0;
+    p.deaths = 0;
+    p.score = 0;
+    sendMsg(p.ws, { type: 'respawn', pos: sp.pos, yaw: sp.yaw });
+  }
+  broadcast(room, { type: 'matchReset' });
+}
+
 function tickRooms(): void {
   const now = Date.now();
   for (const [roomId, room] of rooms.entries()) {
     const dt = Math.min(0.1, (now - room.lastTickAt) / 1000);
     room.lastTickAt = now;
 
-    // Clean empty rooms (no human players)
     const hasHuman = [...room.players.values()].some((p) => !p.isBot);
     if (!hasHuman) {
       rooms.delete(roomId);
       continue;
     }
 
-    // Handle respawns
+    // 处理对局结束结算倒计时
+    if (room.matchEndUntil > 0) {
+      if (now >= room.matchEndUntil) {
+        resetMatch(room);
+      }
+      continue;
+    }
+
+    // 清理过期能量盾
+    for (let i = room.shields.length - 1; i >= 0; i--) {
+      if (now >= room.shields[i].expiresAt || room.shields[i].hp <= 0) {
+        room.shields.splice(i, 1);
+      }
+    }
+
+    // 复活处理
     for (const p of room.players.values()) {
       if (!p.alive && now >= p.respawnAt) {
         const sp = pickSpawn(p.team);
@@ -427,7 +586,7 @@ function tickRooms(): void {
       }
     }
 
-    // Hardpoint logic
+    // 热点逻辑
     room.hardpointTimer -= dt;
     if (room.hardpointTimer <= 0) {
       room.hardpointIndex = (room.hardpointIndex + 1) % HARDPOINTS.length;
@@ -458,13 +617,18 @@ function tickRooms(): void {
       room.hardpointOwner = 'neutral';
     }
 
-    // Reset match if reached 250
-    if (room.scoreBlue >= 250 || room.scoreRed >= 250) {
-      room.scoreBlue = 0;
-      room.scoreRed = 0;
-    }
-
+    updateGrenades(room, dt, now);
     updateBots(room, dt, now);
+
+    // 胜利判定与 MVP 结算
+    if (room.scoreBlue >= MATCH_TARGET_SCORE) {
+      triggerMatchOver(room, 'blue', now);
+      continue;
+    }
+    if (room.scoreRed >= MATCH_TARGET_SCORE) {
+      triggerMatchOver(room, 'red', now);
+      continue;
+    }
 
     const hpState: HardpointState = {
       index: room.hardpointIndex,
@@ -504,6 +668,25 @@ function tickRooms(): void {
     broadcast(room, {
       type: 'snapshot',
       players: snapshots,
+      grenades: room.grenades.map((g) => ({
+        id: g.id,
+        ownerId: g.ownerId,
+        team: g.team,
+        x: Number(g.x.toFixed(2)),
+        y: Number(g.y.toFixed(2)),
+        z: Number(g.z.toFixed(2)),
+      })),
+      shields: room.shields.map((s) => ({
+        id: s.id,
+        ownerId: s.ownerId,
+        team: s.team,
+        x: Number(s.x.toFixed(2)),
+        y: Number(s.y.toFixed(2)),
+        z: Number(s.z.toFixed(2)),
+        yaw: Number(s.yaw.toFixed(3)),
+        hp: s.hp,
+        maxHp: s.maxHp,
+      })),
       scoreBlue: Math.floor(room.scoreBlue),
       scoreRed: Math.floor(room.scoreRed),
       hardpoint: hpState,
@@ -512,7 +695,7 @@ function tickRooms(): void {
   }
 }
 
-setInterval(tickRooms, 50); // 20 Hz authoritative state broadcast
+setInterval(tickRooms, 50);
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -539,7 +722,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Serve built static assets from dist/
   let filePath = path.join(DIST_DIR, urlPath === '/' ? 'index.html' : urlPath);
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(DIST_DIR, 'index.html');
@@ -612,6 +794,8 @@ wss.on('connection', (ws) => {
         respawnAt: 0,
         lastShotAt: 0,
         lastScanAt: 0,
+        lastGrenadeAt: 0,
+        lastShieldAt: 0,
       };
       room.players.set(playerId, player);
       syncBots(room);
@@ -665,8 +849,51 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'throwGrenade') {
+      if (!player.alive || currentRoom.matchEndUntil > 0) return;
+      const now = Date.now();
+      if (now - player.lastGrenadeAt < 7500) return;
+      player.lastGrenadeAt = now;
+      const speed = 19.5;
+      currentRoom.grenades.push({
+        id: `gr_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        ownerId: player.id,
+        team: player.team,
+        x: msg.origin.x,
+        y: msg.origin.y,
+        z: msg.origin.z,
+        vx: msg.dir.x * speed,
+        vy: msg.dir.y * speed + 4.8,
+        vz: msg.dir.z * speed,
+        explodeAt: now + 2100,
+      });
+      return;
+    }
+
+    if (msg.type === 'deployShield') {
+      if (!player.alive || currentRoom.matchEndUntil > 0) return;
+      const now = Date.now();
+      if (now - player.lastShieldAt < 14000) return;
+      player.lastShieldAt = now;
+      // 每名干员最多同时保留 1 面能量盾
+      currentRoom.shields = currentRoom.shields.filter((s) => s.ownerId !== player.id);
+      currentRoom.shields.push({
+        id: `sh_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        ownerId: player.id,
+        team: player.team,
+        x: Math.max(-MAP_HALF_SIZE + 2, Math.min(MAP_HALF_SIZE - 2, msg.pos.x)),
+        y: Math.max(0, Math.min(8, msg.pos.y)),
+        z: Math.max(-MAP_HALF_SIZE + 2, Math.min(MAP_HALF_SIZE - 2, msg.pos.z)),
+        yaw: msg.yaw,
+        hp: 260,
+        maxHp: 260,
+        expiresAt: now + 15000,
+      });
+      return;
+    }
+
     if (msg.type === 'shoot') {
-      if (!player.alive) return;
+      if (!player.alive || currentRoom.matchEndUntil > 0) return;
       const spec = WEAPONS[msg.weapon];
       if (!spec) return;
       const now = Date.now();
@@ -675,13 +902,20 @@ wss.on('connection', (ws) => {
       player.lastShotAt = now;
 
       let confirmedHitPlayer = false;
-      if (msg.hitTargetId) {
+      if (msg.hitShieldId) {
+        const shield = currentRoom.shields.find((s) => s.id === msg.hitShieldId);
+        if (shield && shield.team !== player.team) {
+          shield.hp -= spec.damage;
+          if (shield.hp <= 0) {
+            currentRoom.shields = currentRoom.shields.filter((s) => s.id !== shield.id);
+          }
+        }
+      } else if (msg.hitTargetId) {
         const victim = currentRoom.players.get(msg.hitTargetId);
         if (victim && victim.alive && victim.team !== player.team) {
-          // Server-side sanity & line-of-sight check
           const dist = Math.hypot(victim.x - player.x, victim.z - player.z);
           if (dist <= spec.range + 4) {
-            applyDamage(currentRoom, player, victim, msg.weapon, Boolean(msg.headshot));
+            applyDamage(currentRoom, player, victim, msg.weapon, Boolean(msg.headshot), undefined, msg.hitPoint);
             confirmedHitPlayer = true;
           }
         }

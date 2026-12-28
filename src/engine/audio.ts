@@ -18,6 +18,14 @@ export class SoundEngine {
   private shaperCurve: Float32Array | null = null;
   private ambientStarted = false;
   private stepParity = 0;
+  private volume = 0.85;
+
+  public setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.volume;
+    }
+  }
 
   public unlock(): void {
     if (!this.ctx) {
@@ -35,7 +43,7 @@ export class SoundEngine {
       this.compressor.release.value = 0.14;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85;
+      this.masterGain.gain.value = this.volume;
       this.masterGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
 
@@ -658,5 +666,135 @@ export class SoundEngine {
     rg.connect(this.masterGain);
     rip.start(now, Math.random() * 0.5);
     rip.stop(now + 0.12);
+  }
+
+  /** 手雷投掷拉开插销与破风声 */
+  public playGrenadeThrow(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const pin = this.ctx.createOscillator();
+    const pg = this.ctx.createGain();
+    pin.type = 'sine';
+    pin.frequency.setValueAtTime(2600, now);
+    pin.frequency.exponentialRampToValueAtTime(1400, now + 0.05);
+    pg.gain.setValueAtTime(0.14, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    pin.connect(pg);
+    pg.connect(this.masterGain);
+    pin.start(now);
+    pin.stop(now + 0.07);
+
+    const whoosh = this.ctx.createBufferSource();
+    whoosh.buffer = this.noiseBuffer;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(550, now + 0.04);
+    f.frequency.exponentialRampToValueAtTime(1400, now + 0.18);
+    const wg = this.ctx.createGain();
+    wg.gain.setValueAtTime(0.18, now + 0.04);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    whoosh.connect(f);
+    f.connect(wg);
+    wg.connect(this.masterGain);
+    whoosh.start(now + 0.04, Math.random() * 0.4);
+    whoosh.stop(now + 0.24);
+  }
+
+  /** 3A 震撼多频爆炸轰鸣（超低频冲击波 + 火焰碎裂轰鸣 + 长混响回荡） */
+  public playExplosion(distance = 0, pan = 0): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const att = Math.max(0.12, 1 / (1 + distance * 0.045));
+    const bus = this.ctx.createGain();
+    bus.gain.value = att;
+    this.routeSpatial(bus, pan, 0.78, distance);
+
+    // 1. 巨型低频冲击波
+    const boom = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    boom.type = 'triangle';
+    boom.frequency.setValueAtTime(125, now);
+    boom.frequency.exponentialRampToValueAtTime(22, now + 0.65);
+    bg.gain.setValueAtTime(1.0, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    boom.connect(bg);
+    bg.connect(bus);
+    boom.start(now);
+    boom.stop(now + 0.75);
+
+    // 2. 爆炸火焰与破片宽频轰鸣
+    const blast = this.ctx.createBufferSource();
+    blast.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2800, now);
+    lp.frequency.exponentialRampToValueAtTime(260, now + 0.85);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.95, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    blast.connect(lp);
+    lp.connect(ng);
+    ng.connect(bus);
+    blast.start(now);
+    blast.stop(now + 1.0);
+  }
+
+  /** 全息能量护盾展开科幻充能音 */
+  public playShieldDeploy(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.28);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(lp);
+    lp.connect(g);
+    this.routeSpatial(g, 0, 0.35, 0);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  /** 子弹击中能量护盾的电磁弹反音 */
+  public playShieldHit(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1650, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.09);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  /** 连杀热血升调和弦 */
+  public playMultiKill(streak: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const base = 440 + Math.min(4, streak) * 80;
+    [1, 1.25, 1.5].forEach((mult, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const t = now + idx * 0.065;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(base * mult, t);
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      o.connect(g);
+      this.routeSpatial(g, 0, 0.4, 0);
+      o.start(t);
+      o.stop(t + 0.26);
+    });
   }
 }

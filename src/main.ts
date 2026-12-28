@@ -6,10 +6,13 @@ import {
   WEAPONS,
   WEAPON_ORDER,
   type ClientMessage,
+  type GrenadeSnapshot,
   type HardpointState,
   type KillFeedEvent,
+  type MatchOverData,
   type PlayerSnapshot,
   type ServerMessage,
+  type ShieldSnapshot,
   type Team,
   type Vec3,
   type WeaponId,
@@ -30,6 +33,20 @@ interface SparkFx {
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
   expiresAt: number;
+}
+
+interface ExplosionFx {
+  mesh: THREE.Mesh;
+  light: THREE.PointLight;
+  createdAt: number;
+  duration: number;
+  maxScale: number;
+}
+
+interface ShieldEntity {
+  snapshot: ShieldSnapshot;
+  group: THREE.Group;
+  planeMesh: THREE.Mesh;
 }
 
 interface RemoteEntity {
@@ -81,11 +98,21 @@ class VanguardGame {
   private slideDir = new THREE.Vector3();
   private scanCooldownUntil = 0;
   private scanActiveUntil = 0;
+  private grenadeCooldownUntil = 0;
+  private shieldCooldownUntil = 0;
   private coyoteUntil = 0;
   private jumpBufferUntil = 0;
   private landingDip = 0;
+  private screenShake = 0;
+  private killStreak = 0;
+  private lastKillAt = 0;
   private lastHardpointPos = new THREE.Vector3(0, 0, 0);
   private damageIndTimeout = 0;
+
+  // Player settings (persisted)
+  private sensitivityMult = Number(localStorage.getItem('vg_sens') || '1.0');
+  private masterVolume = Number(localStorage.getItem('vg_vol') || '85') / 100;
+  private bloomEnabled = localStorage.getItem('vg_bloom') !== 'false';
 
   // Procedural spring recoil & sway
   private recoilKickZ = 0;
@@ -105,11 +132,17 @@ class VanguardGame {
   private pingMs = 12;
   private lastStateSendAt = 0;
   private remoteEntities = new Map<string, RemoteEntity>();
+  private grenadeMeshes = new Map<string, THREE.Mesh>();
+  private shieldEntities = new Map<string, ShieldEntity>();
+  private explosions: ExplosionFx[] = [];
+  private decalPool: THREE.Mesh[] = [];
+  private decalCursor = 0;
   private latestSnapshots: PlayerSnapshot[] = [];
   private hardpointVisual!: ReturnType<typeof buildArenaScene>;
   private tracers: TracerFx[] = [];
   private sparks: SparkFx[] = [];
   private sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+  private matchOverInterval = 0;
 
   // Perf counters
   private fpsFrames = 0;
@@ -154,10 +187,25 @@ class VanguardGame {
     reloadFill: document.getElementById('reload-fill')!,
     scanCd: document.getElementById('scan-cd')!,
     slideCd: document.getElementById('slide-cd')!,
+    grenadeCd: document.getElementById('grenade-cd')!,
+    shieldCd: document.getElementById('shield-cd')!,
     jumpStatus: document.getElementById('jump-status')!,
     abilityJump: document.getElementById('ability-jump')!,
     damageIndicator: document.getElementById('damage-indicator')!,
+    floatingDamageLayer: document.getElementById('floating-damage-layer')!,
     minimap: document.getElementById('minimap-canvas') as HTMLCanvasElement,
+    matchOverOverlay: document.getElementById('match-over-overlay')!,
+    moResult: document.getElementById('mo-result')!,
+    moScore: document.getElementById('mo-score')!,
+    moMvpName: document.getElementById('mo-mvp-name')!,
+    moMvpStats: document.getElementById('mo-mvp-stats')!,
+    moTopList: document.getElementById('mo-top-list')!,
+    moCountdown: document.getElementById('mo-countdown')!,
+    setSens: document.getElementById('set-sens') as HTMLInputElement,
+    valSens: document.getElementById('val-sens')!,
+    setVol: document.getElementById('set-vol') as HTMLInputElement,
+    valVol: document.getElementById('val-vol')!,
+    setBloom: document.getElementById('set-bloom') as HTMLInputElement,
     inputName: document.getElementById('input-name') as HTMLInputElement,
     inputRoom: document.getElementById('input-room') as HTMLInputElement,
     toggleBots: document.getElementById('toggle-bots') as HTMLInputElement,
@@ -247,6 +295,23 @@ class VanguardGame {
     );
     this.composer.addPass(bloomPass);
 
+    // 预分配 80 个子弹弹孔贴花对象池（零 GC 卡顿）
+    const decalGeo = new THREE.CircleGeometry(0.065, 10);
+    const decalMat = new THREE.MeshBasicMaterial({
+      color: 0x0b0e14,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    for (let i = 0; i < 80; i++) {
+      const m = new THREE.Mesh(decalGeo, decalMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.decalPool.push(m);
+    }
+
     window.addEventListener('resize', () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -287,6 +352,31 @@ class VanguardGame {
 
     this.el.toggleBots.addEventListener('change', () => {
       this.sendWs({ type: 'toggleBots', enabled: this.el.toggleBots.checked });
+    });
+
+    // 初始化并绑定设置面板
+    this.el.setSens.value = String(this.sensitivityMult);
+    this.el.valSens.textContent = `${this.sensitivityMult.toFixed(1)}x`;
+    this.el.setVol.value = String(Math.round(this.masterVolume * 100));
+    this.el.valVol.textContent = `${Math.round(this.masterVolume * 100)}%`;
+    this.el.setBloom.checked = this.bloomEnabled;
+    this.sound.setVolume(this.masterVolume);
+
+    this.el.setSens.addEventListener('input', () => {
+      this.sensitivityMult = Number(this.el.setSens.value);
+      this.el.valSens.textContent = `${this.sensitivityMult.toFixed(1)}x`;
+      localStorage.setItem('vg_sens', String(this.sensitivityMult));
+    });
+    this.el.setVol.addEventListener('input', () => {
+      const pct = Number(this.el.setVol.value);
+      this.masterVolume = pct / 100;
+      this.el.valVol.textContent = `${pct}%`;
+      this.sound.setVolume(this.masterVolume);
+      localStorage.setItem('vg_vol', String(pct));
+    });
+    this.el.setBloom.addEventListener('change', () => {
+      this.bloomEnabled = this.el.setBloom.checked;
+      localStorage.setItem('vg_bloom', String(this.bloomEnabled));
     });
 
     this.el.btnPlay.addEventListener('click', () => {
@@ -379,6 +469,8 @@ class VanguardGame {
       if (e.code === 'Digit4') this.switchWeapon('p22');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
+      if (e.code === 'KeyG') this.triggerThrowGrenade();
+      if (e.code === 'KeyE') this.triggerDeployShield();
       if ((e.code === 'KeyC' || e.code === 'ControlLeft') && this.keys.has('ShiftLeft')) {
         this.triggerSlide();
       }
@@ -393,7 +485,7 @@ class VanguardGame {
 
     window.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.alive) return;
-      const sens = this.isAds ? 0.0012 : 0.0021;
+      const sens = (this.isAds ? 0.0012 : 0.0021) * this.sensitivityMult;
       this.yaw -= e.movementX * sens;
       this.pitch -= e.movementY * sens;
       this.pitch = Math.max(-Math.PI * 0.47, Math.min(Math.PI * 0.47, this.pitch));
@@ -514,7 +606,36 @@ class VanguardGame {
       this.el.scoreRed.textContent = String(msg.scoreRed);
       this.updateHardpointVisual(msg.hardpoint);
       this.syncRemoteEntities(msg.players);
+      this.syncGrenades(msg.grenades || []);
+      this.syncShields(msg.shields || []);
       this.renderScoreboard(msg.players);
+      return;
+    }
+
+    if (msg.type === 'explosion') {
+      const dx = msg.pos.x - this.pos.x;
+      const dz = msg.pos.z - this.pos.z;
+      const dist = Math.hypot(dx, msg.pos.y - this.pos.y, dz);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const pan = dist > 0.5 ? (dx * rightX + dz * rightZ) / dist : 0;
+      this.sound.playExplosion(dist, pan);
+      this.spawnExplosionFx(msg.pos, msg.radius);
+      if (dist < 22) {
+        this.screenShake = Math.min(0.28, this.screenShake + (1 - dist / 22) * 0.22);
+      }
+      return;
+    }
+
+    if (msg.type === 'matchOver') {
+      this.showMatchOver(msg.data);
+      return;
+    }
+
+    if (msg.type === 'matchReset') {
+      this.el.matchOverOverlay.classList.add('hidden');
+      clearInterval(this.matchOverInterval);
+      this.killStreak = 0;
       return;
     }
 
@@ -535,8 +656,19 @@ class VanguardGame {
     if (msg.type === 'hitConfirm') {
       this.sound.playHitmarker(msg.headshot, msg.killed, msg.armorBroken);
       this.showHitmarker(msg.headshot);
+      this.spawnDamageNumber(msg.hitPoint, msg.damage, msg.headshot, msg.hitArmor, msg.armorBroken);
       if (msg.killed) {
-        this.showKillBanner(msg.headshot ? 'HEADSHOT ELIMINATION +150' : 'TARGET ELIMINATED +100');
+        const now = performance.now();
+        this.killStreak = now - this.lastKillAt < 6500 ? this.killStreak + 1 : 1;
+        this.lastKillAt = now;
+        const streakLabels = ['', '', 'DOUBLE KILL · 双杀!', 'TRIPLE KILL · 三杀!', 'QUADRA KILL · 四杀!', 'UNSTOPPABLE · 无人可挡!'];
+        if (this.killStreak >= 2) {
+          this.sound.playMultiKill(this.killStreak);
+          const label = streakLabels[Math.min(this.killStreak, streakLabels.length - 1)];
+          this.showKillBanner(label);
+        } else {
+          this.showKillBanner(msg.headshot ? 'HEADSHOT ELIMINATION +150' : 'TARGET ELIMINATED +100');
+        }
       }
       return;
     }
@@ -546,6 +678,7 @@ class VanguardGame {
       this.armor = msg.armor;
       this.updateVitalsHud();
       this.sound.playDamaged();
+      this.screenShake = Math.min(0.16, this.screenShake + 0.05);
       this.el.damageVignette.style.opacity = '0.9';
       clearTimeout(this.damageVignetteTimeout);
       this.damageVignetteTimeout = window.setTimeout(() => {
@@ -571,7 +704,8 @@ class VanguardGame {
       this.isFiring = false;
       this.isAds = false;
       this.el.deathOverlay.classList.remove('hidden');
-      this.el.deathKiller.textContent = `被 ${msg.killerName} [${WEAPONS[msg.weapon].shortName}] 击杀`;
+      const weapLabel = msg.weapon === 'frag' ? '破片手雷' : WEAPONS[msg.weapon].shortName;
+      this.el.deathKiller.textContent = `被 ${msg.killerName} [${weapLabel}] 击杀`;
       let left = msg.respawnSeconds;
       this.el.respawnCountdown.textContent = String(left);
       clearInterval(this.respawnInterval);
@@ -734,6 +868,35 @@ class VanguardGame {
     this.sendWs({ type: 'scan' });
   }
 
+  private triggerThrowGrenade(): void {
+    const now = performance.now();
+    if (now < this.grenadeCooldownUntil) return;
+    this.grenadeCooldownUntil = now + 7500;
+    this.sound.playGrenadeThrow();
+    const origin = this.camera.position.clone();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    origin.addScaledVector(dir, 0.7);
+    this.sendWs({
+      type: 'throwGrenade',
+      origin: { x: origin.x, y: origin.y, z: origin.z },
+      dir: { x: dir.x, y: dir.y, z: dir.z },
+    });
+  }
+
+  private triggerDeployShield(): void {
+    const now = performance.now();
+    if (now < this.shieldCooldownUntil) return;
+    this.shieldCooldownUntil = now + 14000;
+    this.sound.playShieldDeploy();
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const deployPos = this.pos.clone().addScaledVector(forward, 2.4);
+    this.sendWs({
+      type: 'deployShield',
+      pos: { x: deployPos.x, y: this.pos.y, z: deployPos.z },
+      yaw: this.yaw,
+    });
+  }
+
   private tryFire(): void {
     const now = performance.now();
     const spec = WEAPONS[this.currentWeapon];
@@ -772,9 +935,22 @@ class VanguardGame {
     let bestDist = mapHit.dist;
     let finalPoint: Vec3 = mapHit.point;
     let hitTargetId: string | undefined;
+    let hitShieldId: string | undefined;
     let headshot = false;
 
     const raycaster = new THREE.Raycaster(originVec, dirVec, 0.2, bestDist);
+
+    // 检测是否被敌方全息能量盾拦截
+    for (const [sId, sh] of this.shieldEntities.entries()) {
+      if (sh.snapshot.team === this.myTeam) continue;
+      const shHits = raycaster.intersectObject(sh.planeMesh, false);
+      if (shHits.length > 0 && shHits[0].distance < bestDist) {
+        bestDist = shHits[0].distance;
+        finalPoint = { x: shHits[0].point.x, y: shHits[0].point.y, z: shHits[0].point.z };
+        hitShieldId = sId;
+      }
+    }
+
     for (const [id, ent] of this.remoteEntities.entries()) {
       if (!ent.snapshot.alive || ent.snapshot.team === this.myTeam) continue;
       const headHits = raycaster.intersectObject(ent.avatar.headMesh, false);
@@ -782,6 +958,7 @@ class VanguardGame {
         bestDist = headHits[0].distance;
         finalPoint = { x: headHits[0].point.x, y: headHits[0].point.y, z: headHits[0].point.z };
         hitTargetId = id;
+        hitShieldId = undefined;
         headshot = true;
       }
       const bodyHits = raycaster.intersectObject(ent.avatar.bodyMesh, false);
@@ -789,6 +966,7 @@ class VanguardGame {
         bestDist = bodyHits[0].distance;
         finalPoint = { x: bodyHits[0].point.x, y: bodyHits[0].point.y, z: bodyHits[0].point.z };
         hitTargetId = id;
+        hitShieldId = undefined;
         headshot = false;
       }
     }
@@ -803,7 +981,17 @@ class VanguardGame {
       .addScaledVector(upVec, -0.09);
 
     this.spawnTracer(tracerStart, finalPoint, spec.tracerColor);
-    this.spawnSparks(finalPoint, hitTargetId ? 0xff3b58 : spec.tracerColor, hitTargetId ? 10 : 6);
+    if (hitShieldId) {
+      this.sound.playShieldHit();
+      this.spawnSparks(finalPoint, 0x38e8ff, 9);
+    } else if (hitTargetId) {
+      this.spawnSparks(finalPoint, 0xff3b58, 10);
+    } else {
+      this.spawnSparks(finalPoint, spec.tracerColor, 6);
+      if (mapHit.hit) {
+        this.spawnBulletDecal(mapHit.point, mapHit.normal);
+      }
+    }
 
     this.sendWs({
       type: 'shoot',
@@ -811,6 +999,7 @@ class VanguardGame {
       dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
       weapon: this.currentWeapon,
       hitTargetId,
+      hitShieldId,
       headshot,
       hitPoint: finalPoint,
     });
@@ -872,8 +1061,9 @@ class VanguardGame {
     item.className = 'kf-item';
     const kCls = ev.killerTeam === 'blue' ? 'kf-blue' : 'kf-red';
     const vCls = ev.victimTeam === 'blue' ? 'kf-blue' : 'kf-red';
+    const weapTag = ev.weapon === 'frag' ? 'FRAG' : WEAPONS[ev.weapon].shortName;
     item.innerHTML = `<span class="${kCls}">${ev.killerName}</span>
-      <span class="kf-weap">${WEAPONS[ev.weapon].shortName}</span>
+      <span class="kf-weap">${weapTag}</span>
       ${ev.headshot ? '<span class="kf-hs">⌖</span>' : ''}
       <span class="${vCls}">${ev.victimName}</span>`;
     this.el.killFeed.prepend(item);
@@ -881,6 +1071,171 @@ class VanguardGame {
       this.el.killFeed.lastChild?.remove();
     }
     setTimeout(() => item.remove(), 5500);
+  }
+
+  private spawnBulletDecal(point: Vec3, normal: Vec3): void {
+    const decal = this.decalPool[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % this.decalPool.length;
+    decal.position.set(point.x + normal.x * 0.015, point.y + normal.y * 0.015, point.z + normal.z * 0.015);
+    decal.lookAt(point.x + normal.x * 2, point.y + normal.y * 2, point.z + normal.z * 2);
+    decal.visible = true;
+  }
+
+  private spawnDamageNumber(
+    worldPos: Vec3,
+    damage: number,
+    headshot: boolean,
+    hitArmor: boolean,
+    armorBroken: boolean
+  ): void {
+    const projected = new THREE.Vector3(worldPos.x, worldPos.y + 0.25, worldPos.z).project(this.camera);
+    if (projected.z > 1) return;
+    const sx = (projected.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 22;
+    const sy = (-projected.y * 0.5 + 0.5) * window.innerHeight - 10;
+
+    const el = document.createElement('div');
+    el.className = `dmg-pop ${headshot ? 'headshot' : armorBroken ? 'broken' : hitArmor ? 'armor' : 'flesh'}`;
+    el.textContent = `${damage}${armorBroken ? ' ⚡' : headshot ? ' ⌖' : ''}`;
+    el.style.left = `${sx}px`;
+    el.style.top = `${sy}px`;
+    this.el.floatingDamageLayer.appendChild(el);
+    setTimeout(() => el.remove(), 700);
+  }
+
+  private syncGrenades(list: GrenadeSnapshot[]): void {
+    const active = new Set<string>();
+    for (const g of list) {
+      active.add(g.id);
+      let mesh = this.grenadeMeshes.get(g.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 12, 12),
+          new THREE.MeshStandardMaterial({
+            color: 0x222831,
+            emissive: 0xff3b30,
+            emissiveIntensity: 2.2,
+            roughness: 0.35,
+            metalness: 0.7,
+          })
+        );
+        this.scene.add(mesh);
+        this.grenadeMeshes.set(g.id, mesh);
+      }
+      mesh.position.set(g.x, g.y, g.z);
+    }
+    for (const [id, mesh] of this.grenadeMeshes.entries()) {
+      if (!active.has(id)) {
+        this.scene.remove(mesh);
+        this.grenadeMeshes.delete(id);
+      }
+    }
+  }
+
+  private syncShields(list: ShieldSnapshot[]): void {
+    const active = new Set<string>();
+    for (const s of list) {
+      active.add(s.id);
+      let ent = this.shieldEntities.get(s.id);
+      if (!ent) {
+        const group = new THREE.Group();
+        const color = s.team === 'blue' ? 0x28c8ff : 0xff3b58;
+        const planeMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(3.6, 2.2, 0.14),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.28,
+            side: THREE.DoubleSide,
+          })
+        );
+        planeMesh.position.y = 1.1;
+        group.add(planeMesh);
+
+        const frame = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(3.62, 2.22, 0.16)),
+          new THREE.LineBasicMaterial({ color })
+        );
+        frame.position.y = 1.1;
+        group.add(frame);
+
+        const base = new THREE.Mesh(
+          new THREE.BoxGeometry(3.6, 0.16, 0.36),
+          new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.4, metalness: 0.8 })
+        );
+        base.position.y = 0.08;
+        group.add(base);
+
+        group.position.set(s.x, s.y, s.z);
+        group.rotation.y = s.yaw;
+        this.scene.add(group);
+        ent = { snapshot: s, group, planeMesh };
+        this.shieldEntities.set(s.id, ent);
+      } else {
+        ent.snapshot = s;
+        const ratio = Math.max(0.2, s.hp / s.maxHp);
+        (ent.planeMesh.material as THREE.MeshBasicMaterial).opacity = 0.14 + ratio * 0.2;
+      }
+    }
+    for (const [id, ent] of this.shieldEntities.entries()) {
+      if (!active.has(id)) {
+        this.scene.remove(ent.group);
+        this.shieldEntities.delete(id);
+      }
+    }
+  }
+
+  private spawnExplosionFx(pos: Vec3, radius: number): void {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.6, 18, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6a1a,
+        transparent: true,
+        opacity: 0.92,
+      })
+    );
+    mesh.position.set(pos.x, pos.y + 0.3, pos.z);
+    this.scene.add(mesh);
+
+    const light = new THREE.PointLight(0xff7b29, 32, radius * 2.6, 1.5);
+    light.position.set(pos.x, pos.y + 0.8, pos.z);
+    this.scene.add(light);
+
+    this.explosions.push({
+      mesh,
+      light,
+      createdAt: performance.now(),
+      duration: 460,
+      maxScale: radius * 0.72,
+    });
+    this.spawnSparks(pos, 0xff922b, 26);
+  }
+
+  private showMatchOver(data: MatchOverData): void {
+    const isWin = data.winner === this.myTeam;
+    this.el.moResult.textContent = isWin ? 'VICTORY // 胜利' : 'DEFEAT // 战败';
+    this.el.moResult.classList.toggle('defeat', !isWin);
+    this.el.moScore.textContent = `VANGUARD ${data.scoreBlue} : ${data.scoreRed} PHANTOM`;
+    this.el.moMvpName.textContent = `${data.mvp.name} (${data.mvp.team === 'blue' ? '蓝方' : '红方'})`;
+    this.el.moMvpStats.textContent = `${data.mvp.kills} 击杀 · ${data.mvp.deaths} 阵亡 · ${data.mvp.score} 得分`;
+    this.el.moTopList.innerHTML = data.topPlayers
+      .map(
+        (p, i) =>
+          `<div class="mo-row">
+            <span>#${i + 1} <b class="${p.team === 'blue' ? 'kf-blue' : 'kf-red'}">${p.name}</b></span>
+            <span>${p.kills}K / ${p.deaths}D · ${p.score} PTS</span>
+          </div>`
+      )
+      .join('');
+    this.el.matchOverOverlay.classList.remove('hidden');
+
+    let left = data.nextMatchSeconds;
+    this.el.moCountdown.textContent = String(left);
+    clearInterval(this.matchOverInterval);
+    this.matchOverInterval = window.setInterval(() => {
+      left -= 1;
+      if (left > 0) this.el.moCountdown.textContent = String(left);
+      else clearInterval(this.matchOverInterval);
+    }, 1000);
   }
 
   private updateVitalsHud(): void {
@@ -1025,7 +1380,14 @@ class VanguardGame {
 
     const eyeY = isCrouching ? 1.02 : 1.62;
     const bobOffset = this.grounded && horizSpeed > 1.2 && !this.isAds ? Math.sin(this.bobTime) * 0.045 : 0;
-    this.camera.position.set(this.pos.x, this.pos.y + eyeY + bobOffset - this.landingDip, this.pos.z);
+    this.screenShake = Math.max(0, this.screenShake - dt * 0.9);
+    const shakeX = (Math.random() - 0.5) * this.screenShake;
+    const shakeY = (Math.random() - 0.5) * this.screenShake;
+    this.camera.position.set(
+      this.pos.x + shakeX,
+      this.pos.y + eyeY + bobOffset - this.landingDip + shakeY,
+      this.pos.z
+    );
     this.camera.rotation.set(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
 
     // ADS FOV 平滑缩放与狙击镜显示
@@ -1092,6 +1454,10 @@ class VanguardGame {
     this.el.scanCd.textContent = scanRem > 0 ? `${scanRem.toFixed(1)}s` : 'RDY';
     const slideRem = Math.max(0, (this.slideCooldownUntil - now) / 1000);
     this.el.slideCd.textContent = slideRem > 0 ? `${slideRem.toFixed(1)}s` : 'RDY';
+    const grenRem = Math.max(0, (this.grenadeCooldownUntil - now) / 1000);
+    this.el.grenadeCd.textContent = grenRem > 0 ? `${grenRem.toFixed(1)}s` : 'RDY';
+    const shRem = Math.max(0, (this.shieldCooldownUntil - now) / 1000);
+    this.el.shieldCd.textContent = shRem > 0 ? `${shRem.toFixed(1)}s` : 'RDY';
     this.el.jumpStatus.textContent = this.grounded ? 'RDY' : 'AIR';
     this.el.abilityJump.classList.toggle('active-state', !this.grounded);
 
@@ -1163,6 +1529,24 @@ class VanguardGame {
       }
     }
 
+    // 更新爆炸冲击波球体
+    for (let i = this.explosions.length - 1; i >= 0; i--) {
+      const ex = this.explosions[i];
+      const t = (now - ex.createdAt) / ex.duration;
+      if (t >= 1) {
+        this.scene.remove(ex.mesh);
+        this.scene.remove(ex.light);
+        ex.mesh.geometry.dispose();
+        (ex.mesh.material as THREE.Material).dispose();
+        this.explosions.splice(i, 1);
+      } else {
+        const s = 1 + t * ex.maxScale;
+        ex.mesh.scale.setScalar(s);
+        (ex.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
+        ex.light.intensity = (1 - t) * 32;
+      }
+    }
+
     // 热点光圈缓慢旋转
     this.hardpointVisual.ring.rotation.z += dt * 0.6;
   }
@@ -1187,9 +1571,13 @@ class VanguardGame {
       this.renderMinimap(now);
     }
 
-    // 渲染主世界（带 UnrealBloom 后处理）+ 独立深度层渲染第一人称武器（绝不穿墙）
+    // 渲染主世界（可选 UnrealBloom 后处理）+ 独立深度层渲染第一人称武器（绝不穿墙）
     this.renderer.clear();
-    this.composer.render();
+    if (this.bloomEnabled) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     if (this.deployed && this.alive) {
       this.renderer.clearDepth();
       this.renderer.render(this.weaponScene, this.weaponCamera);

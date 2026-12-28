@@ -10,16 +10,16 @@ export interface WeaponSpec {
   category: 'rifle' | 'smg' | 'dmr' | 'pistol';
   damage: number;
   headshotMult: number;
-  rpm: number; // rounds per minute
+  rpm: number;
   magSize: number;
   reserveMax: number;
-  reloadTime: number; // seconds
+  reloadTime: number;
   automatic: boolean;
-  spreadHip: number; // radians
-  spreadAds: number; // radians
-  recoilPitch: number; // radians per shot
-  recoilYaw: number; // max yaw jitter per shot
-  recoilKickZ: number; // visual kickback
+  spreadHip: number;
+  spreadAds: number;
+  recoilPitch: number;
+  recoilYaw: number;
+  recoilKickZ: number;
   adsFov: number;
   adsSpeed: number;
   range: number;
@@ -169,6 +169,27 @@ export interface HardpointState {
   timeLeft: number;
 }
 
+export interface GrenadeSnapshot {
+  id: string;
+  ownerId: string;
+  team: Team;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface ShieldSnapshot {
+  id: string;
+  ownerId: string;
+  team: Team;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+}
+
 export interface KillFeedEvent {
   killerId: string;
   killerName: string;
@@ -176,9 +197,30 @@ export interface KillFeedEvent {
   victimId: string;
   victimName: string;
   victimTeam: Team;
-  weapon: WeaponId;
+  weapon: WeaponId | 'frag';
   headshot: boolean;
   timestamp: number;
+}
+
+export interface MatchOverData {
+  winner: Team;
+  scoreBlue: number;
+  scoreRed: number;
+  nextMatchSeconds: number;
+  mvp: {
+    name: string;
+    team: Team;
+    kills: number;
+    deaths: number;
+    score: number;
+  };
+  topPlayers: Array<{
+    name: string;
+    team: Team;
+    kills: number;
+    deaths: number;
+    score: number;
+  }>;
 }
 
 // Client -> Server messages
@@ -210,8 +252,19 @@ export type ClientMessage =
       dir: Vec3;
       weapon: WeaponId;
       hitTargetId?: string;
+      hitShieldId?: string;
       headshot?: boolean;
       hitPoint: Vec3;
+    }
+  | {
+      type: 'throwGrenade';
+      origin: Vec3;
+      dir: Vec3;
+    }
+  | {
+      type: 'deployShield';
+      pos: Vec3;
+      yaw: number;
     }
   | {
       type: 'scan';
@@ -237,6 +290,8 @@ export type ServerMessage =
   | {
       type: 'snapshot';
       players: PlayerSnapshot[];
+      grenades: GrenadeSnapshot[];
+      shields: ShieldSnapshot[];
       scoreBlue: number;
       scoreRed: number;
       hardpoint: HardpointState;
@@ -251,12 +306,19 @@ export type ServerMessage =
       hitPlayer: boolean;
     }
   | {
+      type: 'explosion';
+      pos: Vec3;
+      radius: number;
+    }
+  | {
       type: 'hitConfirm';
       targetId: string;
       damage: number;
       headshot: boolean;
       killed: boolean;
       armorBroken: boolean;
+      hitArmor: boolean;
+      hitPoint: Vec3;
     }
   | {
       type: 'damaged';
@@ -269,7 +331,7 @@ export type ServerMessage =
   | {
       type: 'killed';
       killerName: string;
-      weapon: WeaponId;
+      weapon: WeaponId | 'frag';
       respawnSeconds: number;
     }
   | {
@@ -280,6 +342,13 @@ export type ServerMessage =
   | {
       type: 'killFeed';
       event: KillFeedEvent;
+    }
+  | {
+      type: 'matchOver';
+      data: MatchOverData;
+    }
+  | {
+      type: 'matchReset';
     }
   | {
       type: 'scanPulse';

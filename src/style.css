@@ -406,7 +406,7 @@ body,
   position: absolute;
   bottom: 34px;
   left: 24px;
-  width: 318px;
+  width: 390px;
   padding: 14px 16px;
   background: linear-gradient(135deg, rgba(10, 16, 28, 0.84), rgba(10, 16, 28, 0.56));
   backdrop-filter: blur(12px);
@@ -958,6 +958,147 @@ body,
   font-size: 12px;
   color: rgba(234, 242, 255, 0.86);
   line-height: 1.45;
+}
+
+/* 设置面板滑块 */
+.settings-chip {
+  pointer-events: auto;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  color: rgba(234, 242, 255, 0.82);
+  margin-top: 6px;
+}
+
+.setting-row input[type='range'] {
+  width: 150px;
+  accent-color: #38e8ff;
+  cursor: pointer;
+}
+
+/* APEX 风格伤害飘字 */
+#floating-damage-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 22;
+}
+
+.dmg-pop {
+  position: absolute;
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, -50%);
+  animation: dmgFloat 0.68s ease-out forwards;
+}
+
+.dmg-pop.armor { color: #4ed8ff; }
+.dmg-pop.flesh { color: #ffffff; }
+.dmg-pop.headshot { color: #ffd43b; font-size: 20px; text-shadow: 0 0 10px rgba(255, 196, 0, 0.75); }
+.dmg-pop.broken { color: #ff5b73; font-size: 19px; }
+
+@keyframes dmgFloat {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.22); }
+  25% { opacity: 1; transform: translate(-50%, -72%) scale(1.0); }
+  100% { opacity: 0; transform: translate(-50%, -145%) scale(0.92); }
+}
+
+/* 对局 MVP 结算画面 */
+#match-over-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 10, 18, 0.82);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 45;
+}
+
+.mo-card {
+  width: min(560px, 92vw);
+  padding: 32px 36px;
+  background: rgba(10, 16, 28, 0.94);
+  border: 1px solid rgba(56, 232, 255, 0.42);
+  text-align: center;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.8);
+}
+
+.mo-result {
+  font-size: 50px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: #38e8ff;
+  text-shadow: 0 0 32px rgba(56, 232, 255, 0.55);
+}
+
+.mo-result.defeat {
+  color: #ff3b58;
+  text-shadow: 0 0 32px rgba(255, 59, 88, 0.55);
+}
+
+.mo-score {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(234, 242, 255, 0.82);
+}
+
+.mo-mvp-box {
+  margin: 22px 0 18px;
+  padding: 16px;
+  background: linear-gradient(135deg, rgba(56, 232, 255, 0.14), rgba(255, 212, 59, 0.08));
+  border: 1px solid rgba(255, 212, 59, 0.45);
+}
+
+.mo-mvp-tag {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #ffd43b;
+}
+
+.mo-mvp-name {
+  font-size: 28px;
+  font-weight: 900;
+  margin-top: 4px;
+}
+
+.mo-mvp-stats {
+  margin-top: 4px;
+  font-size: 13px;
+  color: rgba(234, 242, 255, 0.78);
+}
+
+.mo-top-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+  text-align: left;
+}
+
+.mo-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+}
+
+.mo-timer {
+  font-size: 13px;
+  color: #6ef7c8;
+  font-weight: 700;
 }
 
 @media (max-width: 960px) {

@@ -22,6 +22,9 @@
 
       <!-- 局内 3A 战术 HUD -->
       <div id="hud" class="hidden">
+        <!-- APEX 风格 3D 投影伤害飘字层 -->
+        <div id="floating-damage-layer"></div>
+
         <!-- 左上角迷你战术雷达 -->
         <div class="minimap-wrap">
           <div class="minimap-header">
@@ -92,14 +95,24 @@
           </div>
           <div class="ability-strip">
             <div class="ability-chip" id="ability-jump">
-              <span class="key-cap">SPACE</span>
-              <span class="ab-name">跳跃</span>
+              <span class="key-cap">SPC</span>
+              <span class="ab-name">跳</span>
               <span class="ab-cd" id="jump-status">RDY</span>
             </div>
             <div class="ability-chip" id="ability-slide">
               <span class="key-cap">C</span>
-              <span class="ab-name">滑铲</span>
+              <span class="ab-name">铲</span>
               <span class="ab-cd" id="slide-cd">RDY</span>
+            </div>
+            <div class="ability-chip" id="ability-grenade">
+              <span class="key-cap">G</span>
+              <span class="ab-name">手雷</span>
+              <span class="ab-cd" id="grenade-cd">RDY</span>
+            </div>
+            <div class="ability-chip" id="ability-shield">
+              <span class="key-cap">E</span>
+              <span class="ab-name">护盾</span>
+              <span class="ab-cd" id="shield-cd">RDY</span>
             </div>
             <div class="ability-chip" id="ability-scan">
               <span class="key-cap">Q</span>
@@ -129,7 +142,22 @@
 
         <!-- 底部操作提示 -->
         <div class="hud-hint">
-          WASD 移动 · SPACE 跳跃 · SHIFT 冲刺 · SHIFT+C 滑铲 · 右键 开镜 · R 换弹 · Q 侦察 · TAB 计分板 · ESC 菜单
+          WASD 移动 · SPACE 跳跃 · SHIFT+C 滑铲 · G 手雷 · E 能量盾 · Q 侦察 · 右键 开镜 · R 换弹 · TAB 计分板
+        </div>
+      </div>
+
+      <!-- 对局结算 MVP 覆盖层 -->
+      <div id="match-over-overlay" class="hidden">
+        <div class="mo-card">
+          <div class="mo-result" id="mo-result">VICTORY</div>
+          <div class="mo-score" id="mo-score">VANGUARD 250 : 184 PHANTOM</div>
+          <div class="mo-mvp-box">
+            <div class="mo-mvp-tag">MATCH MVP // 本局最佳干员</div>
+            <div class="mo-mvp-name" id="mo-mvp-name">OPERATOR</div>
+            <div class="mo-mvp-stats" id="mo-mvp-stats">18 击杀 · 4 阵亡 · 2150 得分</div>
+          </div>
+          <div class="mo-top-list" id="mo-top-list"></div>
+          <div class="mo-timer">下一局即将开始... <span id="mo-countdown">8</span>s</div>
         </div>
       </div>
 
@@ -227,12 +255,23 @@
               <div class="info-v">轨道发射控制前哨 · 80×80m 双层立体</div>
             </div>
             <div class="info-chip">
-              <div class="info-k">战术机动</div>
-              <div class="info-v">WASD 移动 · SPACE 跳跃 · SHIFT 冲刺 · SHIFT+C 滑铲 · Q 脉冲透视</div>
+              <div class="info-k">战术机动与装备</div>
+              <div class="info-v">SPACE 跳跃 · SHIFT+C 滑铲 · G 破片手雷 · E 全息护盾 · Q 脉冲透视</div>
             </div>
-            <div class="info-chip">
-              <div class="info-k">全配武器库</div>
-              <div class="info-v">1 M41-X 脉冲步枪 · 2 VX-9 冲锋枪 · 3 K-88 电磁狙 · 4 P-22 手枪</div>
+            <div class="info-chip settings-chip">
+              <div class="info-k">系统设置 · SETTINGS</div>
+              <div class="setting-row">
+                <span>鼠标灵敏度 <b id="val-sens">1.0x</b></span>
+                <input type="range" id="set-sens" min="0.4" max="2.4" step="0.1" value="1.0" />
+              </div>
+              <div class="setting-row">
+                <span>主音量 <b id="val-vol">85%</b></span>
+                <input type="range" id="set-vol" min="0" max="100" step="5" value="85" />
+              </div>
+              <label class="toggle-row" style="margin-top:6px;">
+                <input type="checkbox" id="set-bloom" checked />
+                <span>开启 UnrealBloom 电影泛光（低配电脑可关闭提帧）</span>
+              </label>
             </div>
           </div>
         </div>

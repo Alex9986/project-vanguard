@@ -140,9 +140,10 @@ export function raycastMap(
   origin: Vec3,
   dir: Vec3,
   maxDist: number
-): { hit: boolean; dist: number; point: Vec3; boxId?: string } {
+): { hit: boolean; dist: number; point: Vec3; normal: Vec3; boxId?: string } {
   let closest = maxDist;
   let hitBoxId: string | undefined;
+  let hitNormal: Vec3 = { x: 0, y: 1, z: 0 };
 
   // 地板 y = 0 相交
   if (dir.y < -1e-5 && origin.y > 0) {
@@ -150,6 +151,7 @@ export function raycastMap(
     if (tFloor > 0 && tFloor < closest) {
       closest = tFloor;
       hitBoxId = 'floor';
+      hitNormal = { x: 0, y: 1, z: 0 };
     }
   }
 
@@ -164,6 +166,9 @@ export function raycastMap(
 
     let tmin = 0;
     let tmax = closest;
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
 
     // X slab
     if (Math.abs(dir.x) < 1e-8) {
@@ -172,12 +177,19 @@ export function raycastMap(
       const inv = 1 / dir.x;
       let t1 = (minX - origin.x) * inv;
       let t2 = (maxX - origin.x) * inv;
+      let sign = -1;
       if (t1 > t2) {
         const tmp = t1;
         t1 = t2;
         t2 = tmp;
+        sign = 1;
       }
-      tmin = Math.max(tmin, t1);
+      if (t1 > tmin) {
+        tmin = t1;
+        nx = sign;
+        ny = 0;
+        nz = 0;
+      }
       tmax = Math.min(tmax, t2);
       if (tmin > tmax) continue;
     }
@@ -189,12 +201,19 @@ export function raycastMap(
       const inv = 1 / dir.y;
       let t1 = (minY - origin.y) * inv;
       let t2 = (maxY - origin.y) * inv;
+      let sign = -1;
       if (t1 > t2) {
         const tmp = t1;
         t1 = t2;
         t2 = tmp;
+        sign = 1;
       }
-      tmin = Math.max(tmin, t1);
+      if (t1 > tmin) {
+        tmin = t1;
+        nx = 0;
+        ny = sign;
+        nz = 0;
+      }
       tmax = Math.min(tmax, t2);
       if (tmin > tmax) continue;
     }
@@ -206,12 +225,19 @@ export function raycastMap(
       const inv = 1 / dir.z;
       let t1 = (minZ - origin.z) * inv;
       let t2 = (maxZ - origin.z) * inv;
+      let sign = -1;
       if (t1 > t2) {
         const tmp = t1;
         t1 = t2;
         t2 = tmp;
+        sign = 1;
       }
-      tmin = Math.max(tmin, t1);
+      if (t1 > tmin) {
+        tmin = t1;
+        nx = 0;
+        ny = 0;
+        nz = sign;
+      }
       tmax = Math.min(tmax, t2);
       if (tmin > tmax) continue;
     }
@@ -219,6 +245,7 @@ export function raycastMap(
     if (tmin > 0 && tmin < closest) {
       closest = tmin;
       hitBoxId = b.id;
+      hitNormal = { x: nx, y: ny, z: nz };
     }
   }
 
@@ -230,6 +257,7 @@ export function raycastMap(
       y: origin.y + dir.y * closest,
       z: origin.z + dir.z * closest,
     },
+    normal: hitNormal,
     boxId: hitBoxId,
   };
 }
