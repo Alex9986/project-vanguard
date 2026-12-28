@@ -404,7 +404,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
     if (!bot.isBot || !bot.alive) continue;
 
     let closestEnemy: ServerPlayer | null = null;
-    let closestDist = 36;
+    let closestDist = room.mapId === 'dust2' ? 68 : 38;
     const botEye: Vec3 = { x: bot.x, y: bot.y + 1.55, z: bot.z };
 
     for (const other of players) {
@@ -508,10 +508,11 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         moved = true;
       }
       if (!moved) {
+        const span = getMapDef(room.mapId).halfSize * 1.4;
         bot.botTargetPos = {
-          x: (Math.random() - 0.5) * 56,
+          x: (Math.random() - 0.5) * span,
           y: 0,
-          z: (Math.random() - 0.5) * 56,
+          z: (Math.random() - 0.5) * span,
         };
       }
     }

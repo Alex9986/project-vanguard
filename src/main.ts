@@ -284,7 +284,7 @@ class VanguardGame {
     this.nightEnv = createSciFiEnvironment(this.renderer);
     this.desertEnv = createDesertEnvironment(this.renderer);
 
-    this.camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 260);
+    this.camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 420);
     this.camera.rotation.order = 'YXZ';
 
     // 独立第一人称武器场景（防贴墙穿模）
@@ -1679,7 +1679,7 @@ class VanguardGame {
     const h = this.el.minimap.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const scale = 2.0; // 1m = 2px
+    const scale = this.myMap === 'dust2' ? 1.15 : 2.0;
 
     ctx.clearRect(0, 0, w, h);
 

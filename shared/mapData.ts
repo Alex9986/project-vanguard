@@ -128,187 +128,146 @@ const ORBITAL_BOXES: MapBox[] = [
 
 /**
  * ============================================================================
- * CS 经典沙漠灰 (de_dust2) 1:1 比例拓扑复刻 (104m × 104m)
- * 严格对齐官方 Radar 俯视图方位：
- *   北 (-Z): A点 (东北) / CT 警家地道 (中北) / B点 (西北)
- *   中 (0):  A大道 + 大坑 + A门房 (东) / A小道 Catwalk + 中门 + Xbox (中) / 上B洞 + 下B洞 (西)
- *   南 (+Z): T 匪家高台 + 自杀道 Suicide + B洞外广场 + A门外
+ * CS 经典沙漠灰 (de_dust2) 1:1 真实宏大尺度复刻 (168m × 168m, halfSize = 84)
+ * 宏观空间完全还原 CS 真实跑图时间（T匪家->A门7s, T匪家->B点13s, A大道直线75m, 中门狙击线90m）
+ * 人体工学尺寸（高台、木箱、门洞、B窗、Xbox跳箱）严格保持真实人类比例！
  * ============================================================================
  */
+const DUST2_SCALE = 1.6;
+
 const DUST2_HARDPOINTS: HardpointDef[] = [
-  { name: 'A SITE · A 点平台', x: 30, y: 3.2, z: -34, radius: 6.5 },
-  { name: 'B SITE · B 点包点', x: -34, y: 1.2, z: -34, radius: 6.5 },
-  { name: 'MID · 中门广场', x: -6, y: 0, z: -18, radius: 5.8 },
-  { name: 'A SHORT · A 小道高台', x: 11, y: 3.2, z: -14, radius: 5.5 },
+  { name: 'A SITE · A 点平台', x: 30 * DUST2_SCALE, y: 3.2, z: -34 * DUST2_SCALE, radius: 7.5 },
+  { name: 'B SITE · B 点包点', x: -34 * DUST2_SCALE, y: 1.2, z: -34 * DUST2_SCALE, radius: 7.5 },
+  { name: 'MID · 中门广场', x: -6 * DUST2_SCALE, y: 0, z: -18 * DUST2_SCALE, radius: 7.0 },
+  { name: 'A SHORT · A 小道高台', x: 11 * DUST2_SCALE, y: 3.2, z: -14 * DUST2_SCALE, radius: 6.5 },
 ];
 
 const DUST2_SPAWNS: Record<Team, Array<{ pos: Vec3; yaw: number }>> = {
-  // CT 警家 (蓝方)：位于 A 小道正下方的经典 CT Spawn 地道区，朝南面向中门与 A 斜坡
   blue: [
-    { pos: { x: 8, y: 0, z: -32 }, yaw: Math.PI },
-    { pos: { x: 13, y: 0, z: -34 }, yaw: Math.PI },
-    { pos: { x: 4, y: 0, z: -35 }, yaw: Math.PI },
-    { pos: { x: 16, y: 0, z: -30 }, yaw: Math.PI + 0.3 },
-    { pos: { x: 1, y: 0, z: -31 }, yaw: Math.PI - 0.3 },
+    { pos: { x: 8 * DUST2_SCALE, y: 0, z: -32 * DUST2_SCALE }, yaw: Math.PI },
+    { pos: { x: 13 * DUST2_SCALE, y: 0, z: -34 * DUST2_SCALE }, yaw: Math.PI },
+    { pos: { x: 4 * DUST2_SCALE, y: 0, z: -35 * DUST2_SCALE }, yaw: Math.PI },
+    { pos: { x: 16 * DUST2_SCALE, y: 0, z: -30 * DUST2_SCALE }, yaw: Math.PI + 0.3 },
+    { pos: { x: 1 * DUST2_SCALE, y: 0, z: -31 * DUST2_SCALE }, yaw: Math.PI - 0.3 },
   ],
-  // T 匪家 (红方)：位于南侧高台 (y=3.2)，朝北 (-Z) 直接面向自杀道与中门缝！
   red: [
-    { pos: { x: -6, y: 3.2, z: 43 }, yaw: 0 },
-    { pos: { x: 0, y: 3.2, z: 44 }, yaw: 0 },
-    { pos: { x: 6, y: 3.2, z: 43 }, yaw: 0 },
-    { pos: { x: -12, y: 3.2, z: 42 }, yaw: 0.2 },
-    { pos: { x: 12, y: 3.2, z: 42 }, yaw: -0.2 },
+    { pos: { x: -6 * DUST2_SCALE, y: 3.2, z: 43 * DUST2_SCALE }, yaw: 0 },
+    { pos: { x: 0, y: 3.2, z: 44 * DUST2_SCALE }, yaw: 0 },
+    { pos: { x: 6 * DUST2_SCALE, y: 3.2, z: 43 * DUST2_SCALE }, yaw: 0 },
+    { pos: { x: -12 * DUST2_SCALE, y: 3.2, z: 42 * DUST2_SCALE }, yaw: 0.2 },
+    { pos: { x: 12 * DUST2_SCALE, y: 3.2, z: 42 * DUST2_SCALE }, yaw: -0.2 },
   ],
 };
 
-const DUST2_BOXES: MapBox[] = [
-  // ===== 外围沙漠砂岩高墙 (104m x 104m) =====
-  { id: 'd2_bnd_n', x: 0, y: 6.5, z: -52.5, w: 106, h: 13, d: 1, mat: 'sandstone' },
-  { id: 'd2_bnd_s', x: 0, y: 6.5, z: 52.5, w: 106, h: 13, d: 1, mat: 'sandstone' },
-  { id: 'd2_bnd_w', x: -52.5, y: 6.5, z: 0, w: 1, h: 13, d: 106, mat: 'sandstone' },
-  { id: 'd2_bnd_e', x: 52.5, y: 6.5, z: 0, w: 1, h: 13, d: 106, mat: 'sandstone' },
+const DUST2_RAW_BOXES: MapBox[] = [
+  // ===== 外围沙漠砂岩高墙 =====
+  { id: 'd2_bnd_n', x: 0, y: 7.5, z: -52.5, w: 106, h: 15, d: 1.2, mat: 'sandstone' },
+  { id: 'd2_bnd_s', x: 0, y: 7.5, z: 52.5, w: 106, h: 15, d: 1.2, mat: 'sandstone' },
+  { id: 'd2_bnd_w', x: -52.5, y: 7.5, z: 0, w: 1.2, h: 15, d: 106, mat: 'sandstone' },
+  { id: 'd2_bnd_e', x: 52.5, y: 7.5, z: 0, w: 1.2, h: 15, d: 106, mat: 'sandstone' },
 
-  // =========================================================================
-  // 1. 南侧：T 匪家高台 (T Spawn, y=3.2) + 自杀道 (Suicide) + T 斜坡
-  // =========================================================================
-  // T 匪家高台主体
+  // 1. 南侧：T 匪家高台 (y=3.2) + 自杀道 (Suicide) + T 斜坡
   { id: 'd2_t_plat', x: 0, y: 1.6, z: 44, w: 40, h: 3.2, d: 16, mat: 'sand_plaster' },
-  // 匪家狙击台前侧矮护墙（留出中间狙击口看中门！）
   { id: 'd2_t_wall_l', x: -15, y: 4.1, z: 36.4, w: 10, h: 1.8, d: 1.0, mat: 'sandstone' },
   { id: 'd2_t_wall_r', x: 12, y: 4.1, z: 36.4, w: 16, h: 1.8, d: 1.0, mat: 'sandstone' },
-  // T 匪家往西去 B 洞外广场的宽斜坡 (T Ramp)
   { id: 'd2_t_ramp_w', x: -24, y: 1.6, z: 42, w: 8, h: 3.2, d: 10, mat: 'sandstone', rampDir: '+x' },
-  // T 匪家往东去 A 门外广场的斜坡 (Outside Long)
   { id: 'd2_t_ramp_e', x: 24, y: 1.6, z: 42, w: 8, h: 3.2, d: 10, mat: 'sandstone', rampDir: '-x' },
-  // 自杀道 (Suicide) 两侧高墙（形成经典狭长狙击槽，直通上中路）
-  { id: 'd2_sui_w', x: -9.5, y: 3.6, z: 27, w: 1.6, h: 7.2, d: 18, mat: 'sandstone' },
-  { id: 'd2_sui_e', x: -1.5, y: 3.6, z: 27, w: 1.6, h: 7.2, d: 18, mat: 'sandstone' },
-  // 自杀道斜坡（从 T 高台直降到上中路 y=2.0）
+  { id: 'd2_sui_w', x: -9.5, y: 4.2, z: 27, w: 1.6, h: 8.4, d: 18, mat: 'sandstone' },
+  { id: 'd2_sui_e', x: -1.5, y: 4.2, z: 27, w: 1.6, h: 8.4, d: 18, mat: 'sandstone' },
   { id: 'd2_sui_ramp', x: -5.5, y: 1.4, z: 30, w: 6.4, h: 2.8, d: 12, mat: 'sand_plaster', rampDir: '+z' },
 
-  // =========================================================================
-  // 2. 西南 & 西侧：B 洞外广场 + 上 B 洞 (Upper Tunnels) + 下 B 洞 (Lower Tunnels)
-  // =========================================================================
-  // B 洞外广场高台 (y=1.2) 与斜坡
+  // 2. 西南 & 西侧：B 洞外广场 + 上 B 洞 + 下 B 洞
   { id: 'd2_out_tun_floor', x: -38, y: 0.6, z: 24, w: 26, h: 1.2, d: 24, mat: 'sand_plaster' },
   { id: 'd2_out_tun_ramp', x: -38, y: 0.6, z: 39, w: 14, h: 1.2, d: 6, mat: 'sandstone', rampDir: '-z' },
-  // B 洞外经典木箱掩体
-  { id: 'd2_out_tun_box', x: -32, y: 2.0, z: 26, w: 2.6, h: 1.6, d: 2.6, mat: 'wood_crate' },
+  { id: 'd2_out_tun_box', x: -32, y: 2.0, z: 26, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
 
-  // 上 B 洞室内隧道 (Upper B Tunnels: X=-48..-28, Z=-18..+12, 地面 y=1.2, 带顶棚!)
   { id: 'd2_utun_floor', x: -38, y: 0.6, z: -3, w: 20, h: 1.2, d: 30, mat: 'sand_plaster' },
-  { id: 'd2_utun_roof', x: -38, y: 6.4, z: -3, w: 22, h: 0.8, d: 30, mat: 'sand_plaster' },
-  { id: 'd2_utun_wall_w', x: -48.5, y: 3.6, z: -3, w: 1.6, h: 6.0, d: 30, mat: 'sandstone' },
-  // 上 B 洞东墙（南北两段，中间 Z=-8..+2 留出通往下 B 洞的入口！）
-  { id: 'd2_utun_wall_en', x: -27.5, y: 3.6, z: -13, w: 1.6, h: 6.0, d: 10, mat: 'sandstone' },
-  { id: 'd2_utun_wall_es', x: -27.5, y: 3.6, z: 7, w: 1.6, h: 6.0, d: 10, mat: 'sandstone' },
-  // 上 B 洞中央立柱与木箱
-  { id: 'd2_utun_pillar', x: -38, y: 3.6, z: -4, w: 2.8, h: 5.2, d: 2.8, mat: 'sandstone' },
+  { id: 'd2_utun_roof', x: -38, y: 6.8, z: -3, w: 22, h: 0.8, d: 30, mat: 'sand_plaster' },
+  { id: 'd2_utun_wall_w', x: -48.5, y: 3.8, z: -3, w: 1.6, h: 6.4, d: 30, mat: 'sandstone' },
+  { id: 'd2_utun_wall_en', x: -27.5, y: 3.8, z: -13, w: 1.6, h: 6.4, d: 10, mat: 'sandstone' },
+  { id: 'd2_utun_wall_es', x: -27.5, y: 3.8, z: 7, w: 1.6, h: 6.4, d: 10, mat: 'sandstone' },
+  { id: 'd2_utun_pillar', x: -38, y: 3.8, z: -4, w: 2.8, h: 5.6, d: 2.8, mat: 'sandstone' },
   { id: 'd2_utun_box', x: -44, y: 2.0, z: 4, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
 
-  // 下 B 洞 (Lower Tunnels: 从上 B 洞东口一路下坡到中路 y=0!)
   { id: 'd2_ltun_ramp', x: -21, y: 0.6, z: -3, w: 11, h: 1.2, d: 8.5, mat: 'sandstone', rampDir: '-x' },
-  { id: 'd2_ltun_roof', x: -21, y: 5.8, z: -3, w: 12, h: 0.8, d: 10, mat: 'sand_plaster' },
-  { id: 'd2_ltun_wall_n', x: -21, y: 3.0, z: -8.2, w: 12, h: 6.0, d: 1.2, mat: 'sandstone' },
-  { id: 'd2_ltun_wall_s', x: -21, y: 3.0, z: 2.2, w: 12, h: 6.0, d: 1.2, mat: 'sandstone' },
+  { id: 'd2_ltun_roof', x: -21, y: 6.2, z: -3, w: 12, h: 0.8, d: 10, mat: 'sand_plaster' },
+  { id: 'd2_ltun_wall_n', x: -21, y: 3.2, z: -8.2, w: 12, h: 6.4, d: 1.2, mat: 'sandstone' },
+  { id: 'd2_ltun_wall_s', x: -21, y: 3.2, z: 2.2, w: 12, h: 6.4, d: 1.2, mat: 'sandstone' },
 
-  // =========================================================================
-  // 3. 西北角：B 包点 (Bombsite B) + B 门 (B Doors) + 可跳 B 窗 (B Window)
-  // =========================================================================
-  // B 包点地面与西侧 B 平台高台 (y=1.2)
+  // 3. 西北角：B 包点 + B 门 + B 窗
   { id: 'd2_b_floor', x: -36, y: 0.6, z: -34, w: 28, h: 1.2, d: 32, mat: 'sand_plaster' },
   { id: 'd2_b_plat', x: -45, y: 1.8, z: -38, w: 10, h: 1.2, d: 18, mat: 'sandstone' },
   { id: 'd2_b_plat_ramp', x: -38, y: 1.8, z: -42, w: 4, h: 1.2, d: 6, mat: 'sandstone', rampDir: '-x' },
-  // B 点经典掩体：狗洞大木箱、双层箱、B 车位 (Car)
-  { id: 'd2_b_bigbox', x: -35, y: 2.4, z: -35, w: 3.2, h: 2.4, d: 3.2, mat: 'wood_crate' },
+  { id: 'd2_b_bigbox', x: -35, y: 2.4, z: -35, w: 2.8, h: 2.4, d: 2.8, mat: 'wood_crate' },
   { id: 'd2_b_dblbox', x: -31, y: 2.0, z: -33, w: 2.2, h: 1.6, d: 2.2, mat: 'wood_crate' },
-  { id: 'd2_b_car', x: -45, y: 2.0, z: -24, w: 3.0, h: 1.6, d: 5.2, mat: 'crate_orange' },
-  { id: 'd2_b_backbox', x: -45, y: 3.2, z: -45, w: 2.6, h: 1.6, d: 2.6, mat: 'wood_crate' },
-  // B 点东侧围墙（X = -21.5）：留出经典 B 门 (Z=-28..-23) 和 B 窗 (Z=-37..-33)！
-  { id: 'd2_b_wall_s', x: -21.5, y: 3.6, z: -19, w: 1.6, h: 7.2, d: 8, mat: 'sandstone' },
-  { id: 'd2_b_wall_mid', x: -21.5, y: 3.6, z: -30.5, w: 1.6, h: 7.2, d: 5, mat: 'sandstone' },
-  { id: 'd2_b_wall_n', x: -21.5, y: 3.6, z: -44.5, w: 1.6, h: 7.2, d: 15, mat: 'sandstone' },
-  // B 门经典棕色双开木门叶
-  { id: 'd2_b_door_l', x: -21.5, y: 2.2, z: -23.6, w: 0.4, h: 3.6, d: 1.8, mat: 'wood_door' },
-  { id: 'd2_b_door_r', x: -21.5, y: 2.2, z: -27.4, w: 0.4, h: 3.6, d: 1.8, mat: 'wood_door' },
-  // B 窗窗台（高 1.2m，从 B 点或 CT Mid 均可助跑跳跃翻越！）
+  { id: 'd2_b_car', x: -45, y: 2.0, z: -24, w: 2.8, h: 1.6, d: 5.2, mat: 'crate_orange' },
+  { id: 'd2_b_backbox', x: -45, y: 3.2, z: -45, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
+  { id: 'd2_b_wall_s', x: -21.5, y: 4.0, z: -19, w: 1.6, h: 8.0, d: 8, mat: 'sandstone' },
+  { id: 'd2_b_wall_mid', x: -21.5, y: 4.0, z: -30.5, w: 1.6, h: 8.0, d: 5, mat: 'sandstone' },
+  { id: 'd2_b_wall_n', x: -21.5, y: 4.0, z: -44.5, w: 1.6, h: 8.0, d: 15, mat: 'sandstone' },
+  { id: 'd2_b_door_l', x: -21.5, y: 2.2, z: -23.6, w: 0.4, h: 3.8, d: 1.8, mat: 'wood_door' },
+  { id: 'd2_b_door_r', x: -21.5, y: 2.2, z: -27.4, w: 0.4, h: 3.8, d: 1.8, mat: 'wood_door' },
   { id: 'd2_b_win_sill', x: -21.5, y: 1.1, z: -35, w: 1.6, h: 2.2, d: 4.2, mat: 'sand_plaster' },
-  { id: 'd2_b_win_top', x: -21.5, y: 5.8, z: -35, w: 1.6, h: 2.8, d: 4.2, mat: 'sandstone' },
-  // CT Mid 进 B 门的斜坡 (y=0 -> y=1.2)
+  { id: 'd2_b_win_top', x: -21.5, y: 6.2, z: -35, w: 1.6, h: 3.6, d: 4.2, mat: 'sandstone' },
   { id: 'd2_b_door_ramp', x: -18, y: 0.6, z: -25.5, w: 5.4, h: 1.2, d: 6.5, mat: 'sandstone', rampDir: '-x' },
-  // B 窗外侧跳箱（方便从 CT Mid 跳进 B 窗）
   { id: 'd2_b_win_box', x: -19.2, y: 0.6, z: -35, w: 2.2, h: 1.2, d: 2.6, mat: 'wood_crate' },
 
-  // =========================================================================
-  // 4. 中路 (Mid) + 经典中门 (Mid Doors 狙击对穿缝!) + Xbox 跳箱
-  // =========================================================================
-  // 上中路 (Top Mid) 高地与向北一路下坡至中门的斜坡
+  // 4. 中路 (Mid) + 经典双开木中门 + Xbox 跳箱
   { id: 'd2_topmid_plat', x: -4, y: 1.0, z: 16, w: 22, h: 2.0, d: 14, mat: 'sand_plaster' },
   { id: 'd2_mid_slope', x: -5, y: 1.0, z: 1, w: 18, h: 2.0, d: 16, mat: 'sand_plaster', rampDir: '+z' },
-  // 中路西侧隔墙（下 B 洞以北至中门）
-  { id: 'd2_mid_wall_w', x: -15, y: 3.6, z: -13, w: 1.8, h: 7.2, d: 10, mat: 'sandstone' },
-  // 经典中门 (Mid Doors: Z=-20)：两扇厚重木门，中间留 1.4m 狙击对穿缝！
-  { id: 'd2_mdoor_wall_l', x: -13, y: 3.6, z: -20, w: 6, h: 7.2, d: 1.6, mat: 'sandstone' },
-  { id: 'd2_mdoor_wall_r', x: 2.5, y: 3.6, z: -20, w: 9, h: 7.2, d: 1.6, mat: 'sandstone' },
+  { id: 'd2_mid_wall_w', x: -15, y: 4.0, z: -13, w: 1.8, h: 8.0, d: 10, mat: 'sandstone' },
+  { id: 'd2_mdoor_wall_l', x: -13, y: 4.0, z: -20, w: 6, h: 8.0, d: 1.6, mat: 'sandstone' },
+  { id: 'd2_mdoor_wall_r', x: 2.5, y: 4.0, z: -20, w: 9, h: 8.0, d: 1.6, mat: 'sandstone' },
   { id: 'd2_mdoor_leaf_l', x: -8.3, y: 2.1, z: -20, w: 3.2, h: 4.2, d: 0.45, mat: 'wood_door' },
   { id: 'd2_mdoor_leaf_r', x: -3.7, y: 2.1, z: -20, w: 3.2, h: 4.2, d: 0.45, mat: 'wood_door' },
-  { id: 'd2_mdoor_top', x: -6, y: 5.6, z: -20, w: 8.5, h: 3.2, d: 1.6, mat: 'sandstone' },
-  // 经典中路 Xbox 跳箱（跳上 Xbox 可直接跳上 A 小道 Catwalk！）
-  { id: 'd2_xbox', x: 3.8, y: 0.85, z: -12, w: 2.6, h: 1.7, d: 2.6, mat: 'wood_crate' },
-  // 上中路木箱掩体
+  { id: 'd2_mdoor_top', x: -6, y: 6.0, z: -20, w: 8.5, h: 4.0, d: 1.6, mat: 'sandstone' },
+  { id: 'd2_xbox', x: 3.8, y: 0.85, z: -12, w: 2.4, h: 1.7, d: 2.4, mat: 'wood_crate' },
   { id: 'd2_topmid_box', x: 1, y: 2.8, z: 14, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
 
-  // =========================================================================
-  // 5. A 小道 (Catwalk / A Short) + 正下方 CT 警家地道 (CT Spawn Underpass!)
-  // =========================================================================
-  // A 小道南段（从上中路经斜坡上到 y=2.8）
+  // 5. A 小道 (Catwalk) + 正下方 CT 警家地道
   { id: 'd2_cat_ramp_s', x: 11, y: 1.4, z: 12, w: 6, h: 2.8, d: 10, mat: 'sandstone', rampDir: '-z' },
   { id: 'd2_cat_walk_s', x: 11, y: 1.4, z: -5, w: 7, h: 2.8, d: 24, mat: 'sand_plaster' },
-  // A 小道西侧护栏墙（可探头看中路与中门）
   { id: 'd2_cat_rail', x: 7.8, y: 3.35, z: -8, w: 0.6, h: 1.1, d: 14, mat: 'sandstone' },
-  // A 小道北段高架桥面（底面 y=2.6，顶面 y=3.2 —— 正下方留 2.6m 净高给 CT 警家穿行！）
   { id: 'd2_cat_bridge', x: 11, y: 2.9, z: -26, w: 8, h: 0.6, d: 18, mat: 'sand_plaster' },
-  // A 小道高架桥东西护墙
   { id: 'd2_cat_br_w', x: 7.2, y: 3.7, z: -26, w: 0.6, h: 1.2, d: 18, mat: 'sandstone' },
-  // A 小道短梯出口连向 A 平台 (A Short -> A Site)
   { id: 'd2_cat_to_a', x: 18, y: 2.9, z: -32, w: 7, h: 0.6, d: 8, mat: 'sand_plaster' },
-  // CT 警家内侧掩体木箱（地道旁）
-  { id: 'd2_ct_box1', x: 1, y: 0.9, z: -38, w: 2.6, h: 1.8, d: 2.6, mat: 'wood_crate' },
+  { id: 'd2_ct_box1', x: 1, y: 0.9, z: -38, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
   { id: 'd2_ct_box2', x: -8, y: 0.9, z: -34, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
 
-  // =========================================================================
-  // 6. 东北角：A 包点 (Bombsite A, y=3.2) + A 斜坡 + A 大道 + 大坑 Pit + A 门蓝门房
-  // =========================================================================
-  // A 包点主体高台 (y=3.2)
+  // 6. 东北角：A 包点 + A 斜坡 + A 大道 + 大坑 Pit + A 门蓝门房
   { id: 'd2_a_site', x: 34, y: 1.6, z: -36, w: 26, h: 3.2, d: 20, mat: 'sand_plaster' },
-  // A 点经典双木箱（Default Box + Triple Box）与 Goose 鹅位墙角
   { id: 'd2_a_defbox', x: 31, y: 4.1, z: -35, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
   { id: 'd2_a_tribox1', x: 33.6, y: 3.95, z: -33.5, w: 2.0, h: 1.5, d: 2.0, mat: 'wood_crate' },
-  { id: 'd2_a_tribox2', x: 38, y: 4.1, z: -41, w: 2.6, h: 1.8, d: 2.6, mat: 'wood_crate' },
-  // A 斜坡（从 A 大道 y=0 一路上坡到 A 点高台 y=3.2！）
+  { id: 'd2_a_tribox2', x: 38, y: 4.1, z: -41, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
   { id: 'd2_a_ramp', x: 36, y: 1.6, z: -19, w: 12, h: 3.2, d: 14, mat: 'sandstone', rampDir: '-z' },
-  // CT 警家东侧通往 A 斜坡底部的过道墙
-  { id: 'd2_a_ct_wall', x: 22, y: 3.6, z: -21, w: 2.0, h: 7.2, d: 10, mat: 'sandstone' },
-  // A 大道西侧长高墙（隔离 A 大道与 A 小道/中路）
-  { id: 'd2_along_wall_w', x: 21, y: 4.0, z: 2, w: 2.0, h: 8.0, d: 34, mat: 'sandstone' },
-  // A 大车位掩体 (A Long Car)
-  { id: 'd2_along_car', x: 47, y: 0.9, z: -16, w: 3.4, h: 1.8, d: 5.4, mat: 'crate_orange' },
-  // A 大经典蓝箱 (Blue Container)
-  { id: 'd2_along_blue', x: 25, y: 1.4, z: 10, w: 3.2, h: 2.8, d: 6.4, mat: 'crate_blue' },
-  // A 大经典大坑 (Pit) 两侧掩体斜坡台（提供绝佳卡头位）
+  { id: 'd2_a_ct_wall', x: 22, y: 4.0, z: -21, w: 2.0, h: 8.0, d: 10, mat: 'sandstone' },
+  { id: 'd2_along_wall_w', x: 21, y: 4.5, z: 2, w: 2.0, h: 9.0, d: 34, mat: 'sandstone' },
+  { id: 'd2_along_car', x: 47, y: 0.9, z: -16, w: 3.0, h: 1.8, d: 5.4, mat: 'crate_orange' },
+  { id: 'd2_along_blue', x: 25, y: 1.4, z: 10, w: 3.0, h: 2.8, d: 6.4, mat: 'crate_blue' },
+  { id: 'd2_along_midbox', x: 37, y: 0.85, z: 2, w: 2.4, h: 1.7, d: 2.4, mat: 'wood_crate' },
   { id: 'd2_pit_lip', x: 44, y: 0.65, z: 16, w: 10, h: 1.3, d: 1.8, mat: 'sandstone' },
   { id: 'd2_pit_ramp', x: 44, y: 0.65, z: 20, w: 10, h: 1.3, d: 6, mat: 'sand_plaster', rampDir: '-z' },
 
-  // A 门独立双门房 (Long Doors / Blue Doors: X=20..36, Z=22..34, 带顶棚!)
-  { id: 'd2_ldoor_roof', x: 28, y: 6.0, z: 28, w: 16, h: 0.8, d: 12, mat: 'sand_plaster' },
-  { id: 'd2_ldoor_wall_n', x: 26, y: 3.0, z: 22, w: 10, h: 6.0, d: 1.4, mat: 'sandstone' },
-  { id: 'd2_ldoor_wall_s', x: 28, y: 3.0, z: 34, w: 16, h: 6.0, d: 1.4, mat: 'sandstone' },
-  // A 门出口经典蓝门门叶（朝向 A 大道）
+  // A 门独立蓝门房
+  { id: 'd2_ldoor_roof', x: 28, y: 6.4, z: 28, w: 16, h: 0.8, d: 12, mat: 'sand_plaster' },
+  { id: 'd2_ldoor_wall_n', x: 26, y: 3.2, z: 22, w: 10, h: 6.4, d: 1.4, mat: 'sandstone' },
+  { id: 'd2_ldoor_wall_s', x: 28, y: 3.2, z: 34, w: 16, h: 6.4, d: 1.4, mat: 'sandstone' },
   { id: 'd2_ldoor_blue_l', x: 35.5, y: 2.0, z: 24.5, w: 0.45, h: 4.0, d: 2.4, mat: 'crate_blue' },
   { id: 'd2_ldoor_blue_r', x: 35.5, y: 2.0, z: 31.2, w: 0.45, h: 4.0, d: 2.4, mat: 'crate_blue' },
-  // A 门外入口木箱掩体
   { id: 'd2_ldoor_outbox', x: 16, y: 0.9, z: 28, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
 ];
+
+// 将宏观空间放大 1.6x 达到 168m × 168m 真实 CS 跑图规模，同时保持独立木箱/车辆符合真实人体比例
+const DUST2_BOXES: MapBox[] = DUST2_RAW_BOXES.map((b) => {
+  const isProp = b.mat === 'wood_crate' || b.id.includes('car');
+  return {
+    ...b,
+    x: Number((b.x * DUST2_SCALE).toFixed(2)),
+    z: Number((b.z * DUST2_SCALE).toFixed(2)),
+    w: Number((isProp ? b.w * 1.15 : b.w * DUST2_SCALE).toFixed(2)),
+    d: Number((isProp ? b.d * 1.15 : b.d * DUST2_SCALE).toFixed(2)),
+  };
+});
 
 export const MAPS: Record<MapId, MapDefinition> = {
   orbital: {
@@ -324,9 +283,9 @@ export const MAPS: Record<MapId, MapDefinition> = {
   dust2: {
     id: 'dust2',
     name: 'de_dust2 · 经典沙漠灰',
-    subtitle: '104×104m CS 1:1 复刻 · T高台狙中门/CT地道/A大坑/A小/上下B洞',
+    subtitle: '168×168m 真实 CS 宏大尺度 · T高台狙中门/CT地道/75m A大道/上下B洞',
     theme: 'desert',
-    halfSize: 52,
+    halfSize: 84,
     boxes: DUST2_BOXES,
     hardpoints: DUST2_HARDPOINTS,
     spawns: DUST2_SPAWNS,

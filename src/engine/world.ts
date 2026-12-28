@@ -89,7 +89,7 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   // 1. 天空与大气雾效
   if (isDesert) {
     scene.background = new THREE.Color(0x9bc4e6);
-    scene.fog = new THREE.FogExp2(0xd8bd92, 0.0082);
+    scene.fog = new THREE.FogExp2(0xd8bd92, 0.0042);
   } else {
     scene.background = new THREE.Color(0x09101b);
     scene.fog = new THREE.FogExp2(0x0c1524, 0.0135);
@@ -108,8 +108,8 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(2048, 2048);
   dirLight.shadow.camera.near = 5;
-  dirLight.shadow.camera.far = 140;
-  const d = def.halfSize + 10;
+  dirLight.shadow.camera.far = 240;
+  const d = def.halfSize + 14;
   dirLight.shadow.camera.left = -d;
   dirLight.shadow.camera.right = d;
   dirLight.shadow.camera.top = d;
@@ -157,27 +157,27 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
       l.position.set(x, y, z);
       root.add(l);
     };
-    addWarm(-38, 5.2, -3, 18); // 上 B 洞
-    addWarm(-21, 4.6, -3, 14); // 下 B 洞
-    addWarm(28, 4.8, 28, 16); // A 门蓝门房
-    addWarm(11, 2.2, -26, 12); // CT 警家地道
+    addWarm(-60, 5.4, -5, 22); // 上 B 洞
+    addWarm(-34, 4.8, -5, 16); // 下 B 洞
+    addWarm(45, 5.0, 45, 20); // A 门蓝门房
+    addWarm(18, 2.2, -42, 16); // CT 警家地道
 
     // 沙漠烈日视觉球体
     const sunMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(7, 20, 20),
+      new THREE.SphereGeometry(10, 20, 20),
       new THREE.MeshBasicMaterial({ color: 0xfff7dc })
     );
-    sunMesh.position.set(88, 98, 62);
+    sunMesh.position.set(135, 145, 95);
     root.add(sunMesh);
 
     // 远景中东砂岩城楼与圆顶塔剪影
     const farMat = new THREE.MeshStandardMaterial({ color: 0xc29e6d, roughness: 0.92, metalness: 0.02 });
     const farTowers = [
-      [-76, 18, -76, 18, 36, 18],
-      [78, 22, -72, 20, 44, 20],
-      [-80, 16, 70, 16, 32, 16],
-      [76, 20, 74, 18, 40, 18],
-      [0, 26, -88, 16, 52, 16],
+      [-115, 24, -115, 24, 48, 24],
+      [118, 30, -110, 26, 60, 26],
+      [-120, 20, 108, 22, 40, 22],
+      [115, 26, 112, 24, 52, 24],
+      [0, 34, -135, 22, 68, 22],
     ];
     for (const [x, y, z, w, h, dep] of farTowers) {
       const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, dep), farMat);
@@ -204,16 +204,16 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
       ctx.textAlign = 'center';
       ctx.fillText(label, 128, 84);
       const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 1.6),
+        new THREE.PlaneGeometry(4.2, 2.1),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide })
       );
       sign.position.set(x, y, z);
       sign.rotation.y = ry;
       root.add(sign);
     };
-    addSiteSign('SITE A', 51.8, 6.2, -36, -Math.PI / 2);
-    addSiteSign('GOOSE', 42, 6.0, -51.8, 0);
-    addSiteSign('SITE B', -51.8, 5.2, -34, Math.PI / 2);
+    addSiteSign('SITE A', 83.2, 6.8, -58, -Math.PI / 2);
+    addSiteSign('GOOSE', 66, 6.6, -83.2, 0);
+    addSiteSign('SITE B', -83.2, 5.6, -54, Math.PI / 2);
   } else {
     const addPoint = (color: number, intensity: number, dist: number, x: number, y: number, z: number) => {
       const l = new THREE.PointLight(color, intensity, dist, 1.6);
