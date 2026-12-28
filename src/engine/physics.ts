@@ -64,9 +64,11 @@ function resolveHorizontal(
   playerHeight: number,
   mapId: MapId
 ): { x: number; z: number } {
-  const boxes = getMapDef(mapId).boxes;
-  let nx = Math.max(-MAP_HALF_SIZE + 0.7, Math.min(MAP_HALF_SIZE - 0.7, x));
-  let nz = Math.max(-MAP_HALF_SIZE + 0.7, Math.min(MAP_HALF_SIZE - 0.7, z));
+  const def = getMapDef(mapId);
+  const boxes = def.boxes;
+  const half = def.halfSize;
+  let nx = Math.max(-half + 0.7, Math.min(half - 0.7, x));
+  let nz = Math.max(-half + 0.7, Math.min(half - 0.7, z));
 
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < boxes.length; i++) {

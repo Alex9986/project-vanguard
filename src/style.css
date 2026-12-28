@@ -408,10 +408,10 @@ body,
   left: 24px;
   width: 390px;
   padding: 14px 16px;
-  background: linear-gradient(135deg, rgba(10, 16, 28, 0.84), rgba(10, 16, 28, 0.56));
+  background: linear-gradient(135deg, rgba(8, 13, 24, 0.9), rgba(8, 13, 24, 0.78));
   backdrop-filter: blur(12px);
   border-left: 3px solid #38e8ff;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .vital-row {
@@ -580,8 +580,11 @@ body,
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
+  padding: 3px 14px;
+  background: rgba(6, 11, 20, 0.68);
+  border-radius: 3px;
   font-size: 11px;
-  color: rgba(234, 242, 255, 0.54);
+  color: rgba(234, 242, 255, 0.82);
   letter-spacing: 0.05em;
   white-space: nowrap;
 }

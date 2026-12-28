@@ -34,6 +34,7 @@ export interface MaterialBank {
   sandstone: THREE.MeshStandardMaterial;
   sand_plaster: THREE.MeshStandardMaterial;
   wood_crate: THREE.MeshStandardMaterial;
+  wood_door: THREE.MeshStandardMaterial;
   gunMetal: THREE.MeshStandardMaterial;
   gunAccent: THREE.MeshStandardMaterial;
   gunCarbon: THREE.MeshStandardMaterial;
@@ -371,6 +372,29 @@ export function createMaterialBank(): MaterialBank {
     metalness: 0.08,
   });
 
+  // 经典 CS 沙漠灰深棕色双开重型木门（中门 / B门）
+  const [wdC, wdCtx] = makeCanvas(256, 512);
+  wdCtx.fillStyle = '#5c3c22';
+  wdCtx.fillRect(0, 0, 256, 512);
+  for (let x = 0; x < 256; x += 32) {
+    wdCtx.fillStyle = x % 64 === 0 ? '#52341c' : '#664327';
+    wdCtx.fillRect(x, 0, 30, 512);
+  }
+  // 门板铁质横条与铆钉
+  wdCtx.fillStyle = '#2b2420';
+  wdCtx.fillRect(0, 80, 256, 26);
+  wdCtx.fillRect(0, 390, 256, 26);
+  wdCtx.strokeStyle = '#332012';
+  wdCtx.lineWidth = 14;
+  wdCtx.strokeRect(7, 7, 242, 498);
+  const wood_door = new THREE.MeshStandardMaterial({
+    map: finalizeTex(wdC, 1, 1, true),
+    bumpMap: finalizeTex(wdC, 1, 1, false),
+    bumpScale: 0.05,
+    roughness: 0.72,
+    metalness: 0.16,
+  });
+
   return {
     floor,
     sand_floor,
@@ -386,6 +410,7 @@ export function createMaterialBank(): MaterialBank {
     sandstone,
     sand_plaster,
     wood_crate,
+    wood_door,
     gunMetal,
     gunAccent,
     gunCarbon,

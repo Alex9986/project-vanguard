@@ -289,8 +289,9 @@ function hasLineOfSight(a: Vec3, b: Vec3, mapId: MapId): boolean {
 }
 
 function isBlockedXZ(x: number, z: number, mapId: MapId, radius = 0.55): boolean {
-  if (Math.abs(x) > MAP_HALF_SIZE - 1.2 || Math.abs(z) > MAP_HALF_SIZE - 1.2) return true;
-  for (const b of getMapDef(mapId).boxes) {
+  const def = getMapDef(mapId);
+  if (Math.abs(x) > def.halfSize - 1.2 || Math.abs(z) > def.halfSize - 1.2) return true;
+  for (const b of def.boxes) {
     if (b.rampDir) continue;
     const minY = b.y - b.h * 0.5;
     const maxY = b.y + b.h * 0.5;
@@ -308,8 +309,9 @@ function isBlockedXZ(x: number, z: number, mapId: MapId, radius = 0.55): boolean
 }
 
 function isGrenadeBlocked3D(x: number, y: number, z: number, mapId: MapId, radius = 0.16): boolean {
-  if (Math.abs(x) > MAP_HALF_SIZE - 0.6 || Math.abs(z) > MAP_HALF_SIZE - 0.6) return true;
-  for (const b of getMapDef(mapId).boxes) {
+  const def = getMapDef(mapId);
+  if (Math.abs(x) > def.halfSize - 0.6 || Math.abs(z) > def.halfSize - 0.6) return true;
+  for (const b of def.boxes) {
     if (b.rampDir) continue;
     const minY = b.y - b.h * 0.5 - radius;
     const maxY = b.y + b.h * 0.5 + radius;
@@ -853,9 +855,10 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'state') {
       if (!player.alive) return;
-      player.x = Math.max(-MAP_HALF_SIZE + 0.6, Math.min(MAP_HALF_SIZE - 0.6, msg.x));
+      const half = getMapDef(currentRoom.mapId).halfSize;
+      player.x = Math.max(-half + 0.6, Math.min(half - 0.6, msg.x));
       player.y = Math.max(0, Math.min(12, msg.y));
-      player.z = Math.max(-MAP_HALF_SIZE + 0.6, Math.min(MAP_HALF_SIZE - 0.6, msg.z));
+      player.z = Math.max(-half + 0.6, Math.min(half - 0.6, msg.z));
       player.yaw = msg.yaw;
       player.pitch = msg.pitch;
       player.vx = msg.vx;
@@ -908,13 +911,14 @@ wss.on('connection', (ws) => {
       player.lastShieldAt = now;
       // 每名干员最多同时保留 1 面能量盾
       currentRoom.shields = currentRoom.shields.filter((s) => s.ownerId !== player.id);
+      const half = getMapDef(currentRoom.mapId).halfSize;
       currentRoom.shields.push({
         id: `sh_${now}_${Math.random().toString(36).slice(2, 5)}`,
         ownerId: player.id,
         team: player.team,
-        x: Math.max(-MAP_HALF_SIZE + 2, Math.min(MAP_HALF_SIZE - 2, msg.pos.x)),
+        x: Math.max(-half + 2, Math.min(half - 2, msg.pos.x)),
         y: Math.max(0, Math.min(8, msg.pos.y)),
-        z: Math.max(-MAP_HALF_SIZE + 2, Math.min(MAP_HALF_SIZE - 2, msg.pos.z)),
+        z: Math.max(-half + 2, Math.min(half - 2, msg.pos.z)),
         yaw: msg.yaw,
         hp: 260,
         maxHp: 260,

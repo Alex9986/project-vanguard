@@ -1703,6 +1703,28 @@ class VanguardGame {
       return { x: cx + rx * scale, y: cy + rz * scale };
     };
 
+    // 绘制当前地图建筑与掩体雷达轮廓（在沙漠灰上可一眼看清 A大/中门/A小/B通 经典结构！）
+    const boxes = getMapDef(this.myMap).boxes;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(this.yaw);
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.id.includes('roof') || b.id.includes('top') || b.id.includes('bnd_')) continue;
+      const bx = (b.x - this.pos.x) * scale;
+      const bz = (b.z - this.pos.z) * scale;
+      const bw = b.w * scale;
+      const bd = b.d * scale;
+      if (Math.abs(bx) > 110 && Math.abs(bz) > 110) continue;
+      ctx.fillStyle = b.rampDir
+        ? 'rgba(240, 180, 76, 0.28)'
+        : b.mat === 'wood_crate'
+        ? 'rgba(180, 130, 75, 0.45)'
+        : 'rgba(140, 175, 210, 0.24)';
+      ctx.fillRect(bx - bw * 0.5, bz - bd * 0.5, bw, bd);
+    }
+    ctx.restore();
+
     // 绘制热点圈
     const hpPt = toRadar(this.lastHardpointPos.x, this.lastHardpointPos.z);
     ctx.strokeStyle = 'rgba(56, 232, 255, 0.75)';

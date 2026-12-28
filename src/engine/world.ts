@@ -109,7 +109,7 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   dirLight.shadow.mapSize.set(2048, 2048);
   dirLight.shadow.camera.near = 5;
   dirLight.shadow.camera.far = 140;
-  const d = 48;
+  const d = def.halfSize + 10;
   dirLight.shadow.camera.left = -d;
   dirLight.shadow.camera.right = d;
   dirLight.shadow.camera.top = d;
@@ -117,9 +117,12 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   dirLight.shadow.bias = -0.0005;
   root.add(dirLight);
 
-  // 3. 地面
+  // 3. 地面（自适应当前地图尺寸）
   const floorMat = isDesert ? mats.sand_floor : mats.floor;
-  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(MAP_HALF_SIZE * 2 + 4, MAP_HALF_SIZE * 2 + 4), floorMat);
+  const floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(def.halfSize * 2 + 4, def.halfSize * 2 + 4),
+    floorMat
+  );
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.receiveShadow = true;
   root.add(floorMesh);
@@ -148,45 +151,50 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
 
   // 5. 地图专属氛围装饰与天际线
   if (isDesert) {
-    // 沙漠灰 B 洞室内暖黄吊灯补光
-    const bLight = new THREE.PointLight(0xffb454, 14, 24, 1.6);
-    bLight.position.set(-26.5, 4.6, -9);
-    root.add(bLight);
+    // 沙漠灰上 B 洞、下 B 洞与 A 门房室内暖黄吊灯补光
+    const addWarm = (x: number, y: number, z: number, intensity = 16) => {
+      const l = new THREE.PointLight(0xffb454, intensity, 26, 1.5);
+      l.position.set(x, y, z);
+      root.add(l);
+    };
+    addWarm(-38, 5.2, -3, 18); // 上 B 洞
+    addWarm(-21, 4.6, -3, 14); // 下 B 洞
+    addWarm(28, 4.8, 28, 16); // A 门蓝门房
+    addWarm(11, 2.2, -26, 12); // CT 警家地道
 
     // 沙漠烈日视觉球体
     const sunMesh = new THREE.Mesh(
       new THREE.SphereGeometry(7, 20, 20),
       new THREE.MeshBasicMaterial({ color: 0xfff7dc })
     );
-    sunMesh.position.set(78, 92, 54);
+    sunMesh.position.set(88, 98, 62);
     root.add(sunMesh);
 
     // 远景中东砂岩城楼与圆顶塔剪影
     const farMat = new THREE.MeshStandardMaterial({ color: 0xc29e6d, roughness: 0.92, metalness: 0.02 });
     const farTowers = [
-      [-64, 16, -64, 16, 32, 16],
-      [66, 20, -60, 18, 40, 18],
-      [-68, 14, 58, 14, 28, 14],
-      [64, 18, 62, 16, 36, 16],
-      [0, 24, -76, 14, 48, 14],
+      [-76, 18, -76, 18, 36, 18],
+      [78, 22, -72, 20, 44, 20],
+      [-80, 16, 70, 16, 32, 16],
+      [76, 20, 74, 18, 40, 18],
+      [0, 26, -88, 16, 52, 16],
     ];
     for (const [x, y, z, w, h, dep] of farTowers) {
       const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, dep), farMat);
       t.position.set(x, y, z);
       root.add(t);
-      // 经典圆顶
       const dome = new THREE.Mesh(new THREE.SphereGeometry(w * 0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), farMat);
       dome.position.set(x, y + h * 0.5, z);
       root.add(dome);
     }
 
-    // A 点 / B 点醒目喷漆地标牌（经典红漆 A / B）
+    // A 点 / B 点醒目经典红漆涂鸦标牌
     const addSiteSign = (label: string, x: number, y: number, z: number, ry = 0) => {
       const c = document.createElement('canvas');
       c.width = 256;
       c.height = 128;
       const ctx = c.getContext('2d')!;
-      ctx.fillStyle = 'rgba(180, 32, 32, 0.88)';
+      ctx.fillStyle = 'rgba(180, 32, 32, 0.9)';
       ctx.fillRect(10, 10, 236, 108);
       ctx.strokeStyle = '#f5e6c8';
       ctx.lineWidth = 6;
@@ -196,15 +204,16 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
       ctx.textAlign = 'center';
       ctx.fillText(label, 128, 84);
       const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.8, 1.4),
+        new THREE.PlaneGeometry(3.2, 1.6),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide })
       );
       sign.position.set(x, y, z);
       sign.rotation.y = ry;
       root.add(sign);
     };
-    addSiteSign('SITE A', 39.8, 4.6, 20, -Math.PI / 2);
-    addSiteSign('SITE B', -39.8, 4.6, 20, Math.PI / 2);
+    addSiteSign('SITE A', 51.8, 6.2, -36, -Math.PI / 2);
+    addSiteSign('GOOSE', 42, 6.0, -51.8, 0);
+    addSiteSign('SITE B', -51.8, 5.2, -34, Math.PI / 2);
   } else {
     const addPoint = (color: number, intensity: number, dist: number, x: number, y: number, z: number) => {
       const l = new THREE.PointLight(color, intensity, dist, 1.6);
