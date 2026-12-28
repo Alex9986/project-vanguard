@@ -8,6 +8,7 @@ import {
   type ClientMessage,
   type GrenadeSnapshot,
   type HardpointState,
+  type MapId,
   type MatchOverData,
   type PlayerSnapshot,
   type ServerMessage,
@@ -16,7 +17,7 @@ import {
   type Vec3,
   type WeaponId,
 } from '../shared/types.ts';
-import { HARDPOINTS, MAP_BOXES, MAP_HALF_SIZE, SPAWN_POINTS, raycastMap } from '../shared/mapData.ts';
+import { getMapDef, MAP_HALF_SIZE, raycastMap } from '../shared/mapData.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
@@ -47,6 +48,7 @@ interface ServerShield extends ShieldSnapshot {
 
 interface RoomState {
   id: string;
+  mapId: MapId;
   players: Map<string, ServerPlayer>;
   grenades: ServerGrenade[];
   shields: ServerShield[];
@@ -78,12 +80,13 @@ function getLanIps(): string[] {
   return ips;
 }
 
-function getOrCreateRoom(roomId: string, botsEnabled: boolean): RoomState {
+function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId): RoomState {
   const key = (roomId || 'ALPHA-1').trim().toUpperCase().slice(0, 16) || 'ALPHA-1';
   let room = rooms.get(key);
   if (!room) {
     room = {
       id: key,
+      mapId: mapId === 'dust2' ? 'dust2' : 'orbital',
       players: new Map(),
       grenades: [],
       shields: [],
@@ -101,8 +104,8 @@ function getOrCreateRoom(roomId: string, botsEnabled: boolean): RoomState {
   return room;
 }
 
-function pickSpawn(team: Team): { pos: Vec3; yaw: number } {
-  const list = SPAWN_POINTS[team];
+function pickSpawn(team: Team, mapId: MapId): { pos: Vec3; yaw: number } {
+  const list = getMapDef(mapId).spawns[team];
   const pick = list[Math.floor(Math.random() * list.length)];
   return {
     pos: {
@@ -146,7 +149,7 @@ function syncBots(room: RoomState): void {
     let idx = existing.length;
     while (existing.length < targetBots) {
       const id = `bot_${team}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const spawn = pickSpawn(team);
+      const spawn = pickSpawn(team, room.mapId);
       const weapons: WeaponId[] = ['m41x', 'vx9', 'm41x', 'k88'];
       const bot: ServerPlayer = {
         id,
@@ -274,20 +277,20 @@ function applyDamage(
   }
 }
 
-function hasLineOfSight(a: Vec3, b: Vec3): boolean {
+function hasLineOfSight(a: Vec3, b: Vec3, mapId: MapId): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dz = b.z - a.z;
   const dist = Math.hypot(dx, dy, dz);
   if (dist < 0.01) return true;
   const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
-  const hit = raycastMap(a, dir, dist);
+  const hit = raycastMap(a, dir, dist, mapId);
   return !hit.hit || hit.dist >= dist - 0.35;
 }
 
-function isBlockedXZ(x: number, z: number, radius = 0.55): boolean {
+function isBlockedXZ(x: number, z: number, mapId: MapId, radius = 0.55): boolean {
   if (Math.abs(x) > MAP_HALF_SIZE - 1.2 || Math.abs(z) > MAP_HALF_SIZE - 1.2) return true;
-  for (const b of MAP_BOXES) {
+  for (const b of getMapDef(mapId).boxes) {
     if (b.rampDir) continue;
     const minY = b.y - b.h * 0.5;
     const maxY = b.y + b.h * 0.5;
@@ -304,9 +307,9 @@ function isBlockedXZ(x: number, z: number, radius = 0.55): boolean {
   return false;
 }
 
-function isGrenadeBlocked3D(x: number, y: number, z: number, radius = 0.16): boolean {
+function isGrenadeBlocked3D(x: number, y: number, z: number, mapId: MapId, radius = 0.16): boolean {
   if (Math.abs(x) > MAP_HALF_SIZE - 0.6 || Math.abs(z) > MAP_HALF_SIZE - 0.6) return true;
-  for (const b of MAP_BOXES) {
+  for (const b of getMapDef(mapId).boxes) {
     if (b.rampDir) continue;
     const minY = b.y - b.h * 0.5 - radius;
     const maxY = b.y + b.h * 0.5 + radius;
@@ -331,12 +334,12 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
 
     const nx = g.x + g.vx * dt;
     const nz = g.z + g.vz * dt;
-    if (isGrenadeBlocked3D(nx, g.y, g.z)) {
+    if (isGrenadeBlocked3D(nx, g.y, g.z, room.mapId)) {
       g.vx = -g.vx * 0.45;
     } else {
       g.x = nx;
     }
-    if (isGrenadeBlocked3D(g.x, g.y, nz)) {
+    if (isGrenadeBlocked3D(g.x, g.y, nz, room.mapId)) {
       g.vz = -g.vz * 0.45;
     } else {
       g.z = nz;
@@ -348,7 +351,7 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
       g.vy = Math.abs(g.vy) > 1.8 ? -g.vy * 0.42 : 0;
       g.vx *= 0.72;
       g.vz *= 0.72;
-    } else if (isGrenadeBlocked3D(g.x, ny, g.z)) {
+    } else if (isGrenadeBlocked3D(g.x, ny, g.z, room.mapId)) {
       g.vy = -g.vy * 0.35;
       g.vx *= 0.75;
       g.vz *= 0.75;
@@ -392,7 +395,7 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
 }
 
 function updateBots(room: RoomState, dt: number, now: number): void {
-  const hpDef = HARDPOINTS[room.hardpointIndex];
+  const hpDef = getMapDef(room.mapId).hardpoints[room.hardpointIndex];
   const players = [...room.players.values()];
 
   for (const bot of players) {
@@ -407,7 +410,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       const dist = Math.hypot(other.x - bot.x, other.z - bot.z);
       if (dist < closestDist) {
         const enemyEye: Vec3 = { x: other.x, y: other.y + 1.4, z: other.z };
-        if (hasLineOfSight(botEye, enemyEye)) {
+        if (hasLineOfSight(botEye, enemyEye, room.mapId)) {
           closestDist = dist;
           closestEnemy = other;
         }
@@ -431,8 +434,8 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       const perpZ = -Math.sin(bot.yaw) * (bot.botStrafeDir || 1);
       const nx = bot.x + perpX * speed * dt;
       const nz = bot.z + perpZ * speed * dt;
-      if (!isBlockedXZ(nx, bot.z)) bot.x = nx;
-      if (!isBlockedXZ(bot.x, nz)) bot.z = nz;
+      if (!isBlockedXZ(nx, bot.z, room.mapId)) bot.x = nx;
+      if (!isBlockedXZ(bot.x, nz, room.mapId)) bot.z = nz;
 
       const fireInterval = bot.weapon === 'k88' ? 950 : 280;
       if (now - bot.lastShotAt > fireInterval + Math.random() * 140) {
@@ -459,7 +462,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
               y: closestEnemy.y + (isHead ? 1.62 : 1.15),
               z: closestEnemy.z,
             }
-          : raycastMap(botEye, dir, 60).point;
+          : raycastMap(botEye, dir, 60, room.mapId).point;
 
         broadcast(room, {
           type: 'shotFx',
@@ -494,11 +497,11 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       const nx = bot.x + vx * dt;
       const nz = bot.z + vz * dt;
       let moved = false;
-      if (!isBlockedXZ(nx, bot.z)) {
+      if (!isBlockedXZ(nx, bot.z, room.mapId)) {
         bot.x = nx;
         moved = true;
       }
-      if (!isBlockedXZ(bot.x, nz)) {
+      if (!isBlockedXZ(bot.x, nz, room.mapId)) {
         bot.z = nz;
         moved = true;
       }
@@ -551,7 +554,7 @@ function resetMatch(room: RoomState): void {
   room.matchEndUntil = 0;
 
   for (const p of room.players.values()) {
-    const sp = pickSpawn(p.team);
+    const sp = pickSpawn(p.team, room.mapId);
     p.x = sp.pos.x;
     p.y = sp.pos.y;
     p.z = sp.pos.z;
@@ -598,7 +601,7 @@ function tickRooms(): void {
     // 复活处理
     for (const p of room.players.values()) {
       if (!p.alive && now >= p.respawnAt) {
-        const sp = pickSpawn(p.team);
+        const sp = pickSpawn(p.team, room.mapId);
         p.x = sp.pos.x;
         p.y = sp.pos.y;
         p.z = sp.pos.z;
@@ -612,13 +615,14 @@ function tickRooms(): void {
     }
 
     // 热点逻辑
+    const mapHardpoints = getMapDef(room.mapId).hardpoints;
     room.hardpointTimer -= dt;
     if (room.hardpointTimer <= 0) {
-      room.hardpointIndex = (room.hardpointIndex + 1) % HARDPOINTS.length;
+      room.hardpointIndex = (room.hardpointIndex + 1) % mapHardpoints.length;
       room.hardpointTimer = 60;
     }
 
-    const hpDef = HARDPOINTS[room.hardpointIndex];
+    const hpDef = mapHardpoints[room.hardpointIndex % mapHardpoints.length];
     let blueIn = 0;
     let redIn = 0;
     for (const p of room.players.values()) {
@@ -692,6 +696,7 @@ function tickRooms(): void {
 
     broadcast(room, {
       type: 'snapshot',
+      mapId: room.mapId,
       players: snapshots,
       grenades: room.grenades.map((g) => ({
         id: g.id,
@@ -786,11 +791,11 @@ wss.on('connection', (ws) => {
         currentRoom.players.delete(playerId);
         syncBots(currentRoom);
       }
-      const room = getOrCreateRoom(msg.room, msg.botsEnabled);
+      const room = getOrCreateRoom(msg.room, msg.botsEnabled, msg.mapId || 'orbital');
       room.botsEnabled = msg.botsEnabled;
       currentRoom = room;
       playerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const spawn = pickSpawn(msg.team);
+      const spawn = pickSpawn(msg.team, room.mapId);
       const cleanName = (msg.name || 'OPERATOR').trim().slice(0, 14) || 'OPERATOR';
 
       const player: ServerPlayer = {
@@ -829,6 +834,7 @@ wss.on('connection', (ws) => {
         type: 'welcome',
         id: playerId,
         room: room.id,
+        mapId: room.mapId,
         spawn: spawn.pos,
         yaw: spawn.yaw,
       });

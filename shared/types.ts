@@ -1,5 +1,7 @@
 export type Team = 'blue' | 'red';
 
+export type MapId = 'orbital' | 'dust2';
+
 export type WeaponId = 'm41x' | 'vx9' | 'k88' | 'p22';
 
 export interface WeaponSpec {
@@ -230,6 +232,7 @@ export type ClientMessage =
       name: string;
       team: Team;
       room: string;
+      mapId: MapId;
       botsEnabled: boolean;
     }
   | {
@@ -284,11 +287,13 @@ export type ServerMessage =
       type: 'welcome';
       id: string;
       room: string;
+      mapId: MapId;
       spawn: Vec3;
       yaw: number;
     }
   | {
       type: 'snapshot';
+      mapId: MapId;
       players: PlayerSnapshot[];
       grenades: GrenadeSnapshot[];
       shields: ShieldSnapshot[];

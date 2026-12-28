@@ -9,6 +9,7 @@ import {
   type GrenadeSnapshot,
   type HardpointState,
   type KillFeedEvent,
+  type MapId,
   type MatchOverData,
   type PlayerSnapshot,
   type ServerMessage,
@@ -17,11 +18,11 @@ import {
   type Vec3,
   type WeaponId,
 } from '../shared/types.ts';
-import { raycastMap } from '../shared/mapData.ts';
-import { createMaterialBank, createSciFiEnvironment } from './engine/textures.ts';
+import { getMapDef, raycastMap } from '../shared/mapData.ts';
+import { createDesertEnvironment, createMaterialBank, createSciFiEnvironment, type MaterialBank } from './engine/textures.ts';
 import { SoundEngine } from './engine/audio.ts';
 import { buildWeaponViewModel, type WeaponViewModel } from './engine/weapons.ts';
-import { buildArenaScene, createRemoteAvatar, type RemoteAvatar } from './engine/world.ts';
+import { buildArenaScene, createRemoteAvatar, type ArenaHandle, type HardpointVisual, type RemoteAvatar } from './engine/world.ts';
 import { stepPlayerPhysics } from './engine/physics.ts';
 
 interface TracerFx {
@@ -78,8 +79,13 @@ class VanguardGame {
   // Local player state
   private myId = '';
   private myTeam: Team = 'blue';
+  private myMap: MapId = 'dust2';
   private myName = `OP-${Math.floor(100 + Math.random() * 899)}`;
   private myRoom = 'ALPHA-1';
+  private mats!: MaterialBank;
+  private nightEnv!: THREE.Texture;
+  private desertEnv!: THREE.Texture;
+  private arenaHandle: ArenaHandle | null = null;
   private pos = new THREE.Vector3(0, 0, 32);
   private vel = new THREE.Vector3();
   private yaw = 0;
@@ -153,7 +159,7 @@ class VanguardGame {
   private decalPool: THREE.Mesh[] = [];
   private decalCursor = 0;
   private latestSnapshots: PlayerSnapshot[] = [];
-  private hardpointVisual!: ReturnType<typeof buildArenaScene>;
+  private hardpointVisual!: HardpointVisual;
   private tracers: TracerFx[] = [];
   private sparks: SparkFx[] = [];
   private sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
@@ -179,6 +185,8 @@ class VanguardGame {
     sbBlue: document.getElementById('sb-blue-body')!,
     sbRed: document.getElementById('sb-red-body')!,
     sbRoom: document.getElementById('sb-room-info')!,
+    sbTitle: document.querySelector('.sb-title')!,
+    lobbyMapDesc: document.getElementById('lobby-map-desc')!,
     scoreBlue: document.getElementById('score-blue')!,
     scoreRed: document.getElementById('score-red')!,
     hpStatus: document.getElementById('hardpoint-status')!,
@@ -251,6 +259,10 @@ class VanguardGame {
       this.myRoom = roomParam.toUpperCase().slice(0, 16);
       this.el.inputRoom.value = this.myRoom;
     }
+    const mapParam = params.get('map');
+    if (mapParam === 'orbital' || mapParam === 'dust2') {
+      this.myMap = mapParam;
+    }
     this.el.inputName.value = this.myName;
   }
 
@@ -269,15 +281,14 @@ class VanguardGame {
     this.renderer.autoClear = false;
 
     this.scene = new THREE.Scene();
-    const envTex = createSciFiEnvironment(this.renderer);
-    this.scene.environment = envTex;
+    this.nightEnv = createSciFiEnvironment(this.renderer);
+    this.desertEnv = createDesertEnvironment(this.renderer);
 
     this.camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 260);
     this.camera.rotation.order = 'YXZ';
 
     // 独立第一人称武器场景（防贴墙穿模）
     this.weaponScene = new THREE.Scene();
-    this.weaponScene.environment = envTex;
     const wHemi = new THREE.HemisphereLight(0xd8eeff, 0x3b4860, 2.2);
     this.weaponScene.add(wHemi);
     const wDir = new THREE.DirectionalLight(0xffffff, 2.6);
@@ -289,8 +300,8 @@ class VanguardGame {
 
     this.weaponCamera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.02, 5);
 
-    const mats = createMaterialBank();
-    this.hardpointVisual = buildArenaScene(this.scene, mats);
+    this.mats = createMaterialBank();
+    this.loadMap(this.myMap);
 
     // 预创建常驻爆炸动态光源（初始强度为 0），避免爆炸时动态 add/remove PointLight 触发全场景 Shader 重编译卡顿！
     this.explosionLight = new THREE.PointLight(0xff7b29, 0, 24, 1.5);
@@ -299,7 +310,7 @@ class VanguardGame {
 
     // 构建 4 把第一人称 3D 武器
     for (const wId of WEAPON_ORDER) {
-      const vm = buildWeaponViewModel(wId, mats);
+      const vm = buildWeaponViewModel(wId, this.mats);
       vm.root.visible = wId === this.currentWeapon;
       this.weaponScene.add(vm.root);
       this.viewModels[wId] = vm;
@@ -362,6 +373,23 @@ class VanguardGame {
   }
 
   private initUI(): void {
+    // 地图选择（点击实时切换背后 3D 预览场景）
+    const syncMapButtons = () => {
+      document.querySelectorAll('.map-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-map') === this.myMap);
+      });
+    };
+    syncMapButtons();
+    document.querySelectorAll('.map-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMap = (btn.getAttribute('data-map') as MapId) || 'dust2';
+        if (nextMap !== this.myMap) {
+          this.loadMap(nextMap);
+          syncMapButtons();
+        }
+      });
+    });
+
     // 阵营选择
     document.querySelectorAll('.team-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -587,12 +615,34 @@ class VanguardGame {
     }, 2000);
   }
 
+  private loadMap(mapId: MapId): void {
+    this.myMap = mapId;
+    if (this.arenaHandle) {
+      this.scene.remove(this.arenaHandle.root);
+      this.arenaHandle = null;
+    }
+    // 隐藏旧地图上的弹孔贴花
+    for (const d of this.decalPool) d.visible = false;
+
+    const def = getMapDef(mapId);
+    const envTex = def.theme === 'desert' ? this.desertEnv : this.nightEnv;
+    this.scene.environment = envTex;
+    this.weaponScene.environment = envTex;
+    this.renderer.toneMappingExposure = def.theme === 'desert' ? 1.08 : 1.42;
+
+    this.arenaHandle = buildArenaScene(this.scene, this.mats, mapId);
+    this.hardpointVisual = this.arenaHandle.hardpoint;
+    this.el.sbTitle.textContent = `TACTICAL SCOREBOARD // ${def.name}`;
+    this.el.lobbyMapDesc.textContent = `${def.name}（${def.subtitle}）`;
+  }
+
   private sendJoin(): void {
     this.sendWs({
       type: 'join',
       name: this.myName,
       team: this.myTeam,
       room: this.myRoom,
+      mapId: this.myMap,
       botsEnabled: this.el.toggleBots.checked,
     });
   }
@@ -611,6 +661,9 @@ class VanguardGame {
 
     if (msg.type === 'welcome') {
       this.myId = msg.id;
+      if (msg.mapId && msg.mapId !== this.myMap) {
+        this.loadMap(msg.mapId);
+      }
       this.pos.set(msg.spawn.x, msg.spawn.y, msg.spawn.z);
       this.yaw = msg.yaw;
       this.pitch = 0;
@@ -622,6 +675,9 @@ class VanguardGame {
     }
 
     if (msg.type === 'snapshot') {
+      if (msg.mapId && msg.mapId !== this.myMap) {
+        this.loadMap(msg.mapId);
+      }
       this.latestSnapshots = msg.players;
       this.el.scoreBlue.textContent = String(msg.scoreBlue);
       this.el.scoreRed.textContent = String(msg.scoreRed);
@@ -952,7 +1008,7 @@ class VanguardGame {
     dirVec.z += (Math.random() - 0.5) * spread;
     dirVec.normalize();
 
-    const mapHit = raycastMap(originVec, dirVec, spec.range);
+    const mapHit = raycastMap(originVec, dirVec, spec.range, this.myMap);
     let bestDist = mapHit.dist;
     let finalPoint: Vec3 = mapHit.point;
     let hitTargetId: string | undefined;
@@ -1366,7 +1422,8 @@ class VanguardGame {
       this.vel.y,
       this.vel.z,
       dt,
-      playerHeight
+      playerHeight,
+      this.myMap
     );
     this.pos.set(res.x, res.y, res.z);
     this.vel.y = res.vy;

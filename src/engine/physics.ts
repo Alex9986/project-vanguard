@@ -1,4 +1,5 @@
-import { MAP_BOXES, MAP_HALF_SIZE } from '../../shared/mapData.ts';
+import { getMapDef, MAP_HALF_SIZE } from '../../shared/mapData.ts';
+import type { MapId } from '../../shared/types.ts';
 
 export interface MoveResult {
   x: number;
@@ -14,11 +15,12 @@ const STEP_HEIGHT = 0.55;
 /**
  * 计算某个 (x, z) 处所有斜坡或平台顶部高度
  */
-function getSupportHeight(x: number, z: number, currentY: number): number {
+function getSupportHeight(x: number, z: number, currentY: number, mapId: MapId): number {
+  const boxes = getMapDef(mapId).boxes;
   let maxGround = 0;
 
-  for (let i = 0; i < MAP_BOXES.length; i++) {
-    const b = MAP_BOXES[i];
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
     const minX = b.x - b.w * 0.5 - PLAYER_RADIUS * 0.6;
     const maxX = b.x + b.w * 0.5 + PLAYER_RADIUS * 0.6;
     const minZ = b.z - b.d * 0.5 - PLAYER_RADIUS * 0.6;
@@ -55,13 +57,20 @@ function getSupportHeight(x: number, z: number, currentY: number): number {
   return maxGround;
 }
 
-function resolveHorizontal(x: number, y: number, z: number, playerHeight: number): { x: number; z: number } {
+function resolveHorizontal(
+  x: number,
+  y: number,
+  z: number,
+  playerHeight: number,
+  mapId: MapId
+): { x: number; z: number } {
+  const boxes = getMapDef(mapId).boxes;
   let nx = Math.max(-MAP_HALF_SIZE + 0.7, Math.min(MAP_HALF_SIZE - 0.7, x));
   let nz = Math.max(-MAP_HALF_SIZE + 0.7, Math.min(MAP_HALF_SIZE - 0.7, z));
 
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < MAP_BOXES.length; i++) {
-      const b = MAP_BOXES[i];
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
       if (b.rampDir) continue;
 
       const minY = b.y - b.h * 0.5;
@@ -104,16 +113,17 @@ export function stepPlayerPhysics(
   vy: number,
   vz: number,
   dt: number,
-  playerHeight: number
+  playerHeight: number,
+  mapId: MapId = 'orbital'
 ): MoveResult {
   const gravity = 24.0;
   let nextVy = vy - gravity * dt;
 
   // 先水平移动再解算碰撞
-  const horiz = resolveHorizontal(x + vx * dt, y, z + vz * dt, playerHeight);
+  const horiz = resolveHorizontal(x + vx * dt, y, z + vz * dt, playerHeight, mapId);
   let nextY = y + nextVy * dt;
 
-  const supportY = getSupportHeight(horiz.x, horiz.z, y);
+  const supportY = getSupportHeight(horiz.x, horiz.z, y, mapId);
   let grounded = false;
 
   if (nextY <= supportY) {

@@ -21,6 +21,7 @@ function finalizeTex(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, isColo
 
 export interface MaterialBank {
   floor: THREE.MeshStandardMaterial;
+  sand_floor: THREE.MeshStandardMaterial;
   concrete: THREE.MeshStandardMaterial;
   metal_dark: THREE.MeshStandardMaterial;
   metal_panel: THREE.MeshStandardMaterial;
@@ -30,6 +31,9 @@ export interface MaterialBank {
   hazard: THREE.MeshStandardMaterial;
   core_pillar: THREE.MeshStandardMaterial;
   floor_deck: THREE.MeshStandardMaterial;
+  sandstone: THREE.MeshStandardMaterial;
+  sand_plaster: THREE.MeshStandardMaterial;
+  wood_crate: THREE.MeshStandardMaterial;
   gunMetal: THREE.MeshStandardMaterial;
   gunAccent: THREE.MeshStandardMaterial;
   gunCarbon: THREE.MeshStandardMaterial;
@@ -262,8 +266,114 @@ export function createMaterialBank(): MaterialBank {
     metalness: 0.45,
   });
 
+  // 10. 沙漠灰专属 4 套 PBR 材质（黄沙石板地、暖色砂岩砌块、风化灰泥墙、经典 CS 木质军火箱）
+  const [sfC, sfCtx] = makeCanvas(512, 512);
+  sfCtx.fillStyle = '#c9a675';
+  sfCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) {
+    const d = Math.floor((Math.random() - 0.5) * 34);
+    sfCtx.fillStyle = `rgb(${200 + d},${166 + d},${118 + d})`;
+    sfCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+  }
+  sfCtx.strokeStyle = 'rgba(115, 86, 52, 0.35)';
+  sfCtx.lineWidth = 3;
+  for (let p = 0; p < 512; p += 128) {
+    sfCtx.strokeRect(p + 2, 2, 124, 250);
+    sfCtx.strokeRect(p + 2, 258, 124, 250);
+  }
+  const sand_floor = new THREE.MeshStandardMaterial({
+    map: finalizeTex(sfC, 18, 18, true),
+    bumpMap: finalizeTex(sfC, 18, 18, false),
+    bumpScale: 0.05,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+
+  const [ssC, ssCtx] = makeCanvas(512, 512);
+  ssCtx.fillStyle = '#cfa976';
+  ssCtx.fillRect(0, 0, 512, 512);
+  for (let row = 0; row < 8; row++) {
+    const y = row * 64;
+    const offset = (row % 2) * 64;
+    for (let col = -1; col < 5; col++) {
+      const x = col * 128 + offset;
+      const tone = Math.floor((Math.random() - 0.5) * 20);
+      ssCtx.fillStyle = `rgb(${208 + tone},${171 + tone},${122 + tone})`;
+      ssCtx.fillRect(x + 3, y + 3, 122, 58);
+      ssCtx.strokeStyle = '#9a784e';
+      ssCtx.lineWidth = 3;
+      ssCtx.strokeRect(x + 2, y + 2, 124, 60);
+    }
+  }
+  for (let i = 0; i < 4000; i++) {
+    ssCtx.fillStyle = 'rgba(90, 62, 32, 0.14)';
+    ssCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+  }
+  const sandstone = new THREE.MeshStandardMaterial({
+    map: finalizeTex(ssC, 2, 1, true),
+    bumpMap: finalizeTex(ssC, 2, 1, false),
+    bumpScale: 0.07,
+    roughness: 0.86,
+    metalness: 0.05,
+  });
+
+  const [spC, spCtx] = makeCanvas(512, 512);
+  spCtx.fillStyle = '#d8c29d';
+  spCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 6500; i++) {
+    const v = Math.floor((Math.random() - 0.5) * 26);
+    spCtx.fillStyle = `rgb(${214 + v},${192 + v},${154 + v})`;
+    spCtx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+  }
+  // 底部风沙剥落感
+  const grad = spCtx.createLinearGradient(0, 340, 0, 512);
+  grad.addColorStop(0, 'rgba(130, 96, 56, 0)');
+  grad.addColorStop(1, 'rgba(130, 96, 56, 0.36)');
+  spCtx.fillStyle = grad;
+  spCtx.fillRect(0, 340, 512, 172);
+  const sand_plaster = new THREE.MeshStandardMaterial({
+    map: finalizeTex(spC, 2, 1, true),
+    bumpMap: finalizeTex(spC, 2, 1, false),
+    bumpScale: 0.04,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+
+  // 经典 CS 木质军火箱（木板纹 + 边框 + 对角加强筋）
+  const [wcC, wcCtx] = makeCanvas(512, 512);
+  wcCtx.fillStyle = '#9c7344';
+  wcCtx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 64) {
+    wcCtx.fillStyle = y % 128 === 0 ? '#936a3c' : '#a47a4a';
+    wcCtx.fillRect(0, y, 512, 62);
+    wcCtx.fillStyle = '#5c3f1e';
+    wcCtx.fillRect(0, y + 61, 512, 3);
+  }
+  // 对角加强木条
+  wcCtx.strokeStyle = '#755128';
+  wcCtx.lineWidth = 42;
+  wcCtx.beginPath();
+  wcCtx.moveTo(24, 24);
+  wcCtx.lineTo(488, 488);
+  wcCtx.stroke();
+  wcCtx.strokeStyle = '#634320';
+  wcCtx.lineWidth = 44;
+  wcCtx.strokeRect(22, 22, 468, 468);
+  // 军工喷字
+  wcCtx.fillStyle = 'rgba(30, 22, 14, 0.58)';
+  wcCtx.font = 'bold 34px monospace';
+  wcCtx.fillText('DUST-II // MIL-SPEC', 62, 110);
+  const wood_crate = new THREE.MeshStandardMaterial({
+    map: finalizeTex(wcC, 1, 1, true),
+    bumpMap: finalizeTex(wcC, 1, 1, false),
+    bumpScale: 0.06,
+    roughness: 0.78,
+    metalness: 0.08,
+  });
+
   return {
     floor,
+    sand_floor,
     concrete,
     metal_dark,
     metal_panel,
@@ -273,6 +383,9 @@ export function createMaterialBank(): MaterialBank {
     hazard,
     core_pillar,
     floor_deck,
+    sandstone,
+    sand_plaster,
+    wood_crate,
     gunMetal,
     gunAccent,
     gunCarbon,
@@ -313,6 +426,38 @@ export function createSciFiEnvironment(renderer: THREE.WebGLRenderer): THREE.Tex
   rightPanel.position.set(18, 4, 0);
   rightPanel.rotation.y = -Math.PI / 2;
   envScene.add(rightPanel);
+
+  const renderTarget = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return renderTarget.texture;
+}
+
+/**
+ * 构建烈日沙漠 HDRI 环境反射贴图（暖金阳光 + 晴蓝天空反射，让枪械金属在沙漠灰中闪耀暖光）
+ */
+export function createDesertEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x9ec6e8);
+
+  // 炙热太阳光球
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(4, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(6.0, 5.2, 3.6) })
+  );
+  sun.position.set(16, 18, 12);
+  envScene.add(sun);
+
+  // 底部暖沙反光面
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(50, 50),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.1, 0.75), side: THREE.DoubleSide })
+  );
+  ground.position.set(0, -10, 0);
+  ground.rotation.x = -Math.PI / 2;
+  envScene.add(ground);
 
   const renderTarget = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
