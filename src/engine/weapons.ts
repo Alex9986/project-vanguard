@@ -16,6 +16,34 @@ export interface WeaponViewModel {
 
 const gltfLoader = new GLTFLoader();
 
+let cachedWoodMat: THREE.MeshStandardMaterial | null = null;
+function getWalnutWoodMat(): THREE.MeshStandardMaterial {
+  if (cachedWoodMat) return cachedWoodMat;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#6b3a1e';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 3) {
+    const shade = Math.sin(y * 0.14) * 18 + (Math.random() - 0.5) * 14;
+    ctx.fillStyle = `rgb(${Math.round(108 + shade)},${Math.round(58 + shade * 0.55)},${Math.round(28 + shade * 0.3)})`;
+    ctx.fillRect(0, y, 256, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedWoodMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    bumpMap: tex,
+    bumpScale: 0.012,
+    roughness: 0.52,
+    metalness: 0.08,
+  });
+  return cachedWoodMat;
+}
+
 function addPart(
   parent: THREE.Group,
   geo: THREE.BufferGeometry,
@@ -92,10 +120,35 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
           if ((child as THREE.Mesh).isMesh) {
             const mesh = child as THREE.Mesh;
             mesh.frustumCulled = false;
-            const m = mesh.material as THREE.MeshStandardMaterial;
-            if (m && m.isMeshStandardMaterial) {
-              m.envMapIntensity = 1.35;
-              m.needsUpdate = true;
+            const n = mesh.name;
+            // 修复 Blender 程序化节点导出 GLB 时回退为白色的木质/镜片/枪机材质，提升 3A 军工 PBR 质感
+            if (weaponId === 'ak47' && (n.includes('Wood') || n.includes('Buttstock') || n.includes('Pistol_Grip'))) {
+              mesh.material = getWalnutWoodMat();
+            } else if (n.includes('Optic_Lens')) {
+              mesh.material = new THREE.MeshPhysicalMaterial({
+                color: 0x38d9ff,
+                roughness: 0.08,
+                metalness: 0.2,
+                transparent: true,
+                opacity: 0.42,
+              });
+            } else if (n.includes('Bolt_Carrier') || n.includes('Charging_Handle')) {
+              mesh.material = new THREE.MeshStandardMaterial({
+                color: 0x8d97a6,
+                roughness: 0.24,
+                metalness: 0.92,
+              });
+            } else {
+              const m = mesh.material as THREE.MeshStandardMaterial;
+              if (m && m.isMeshStandardMaterial) {
+                // 如果导出后材质接近纯白（程序化节点丢失），自动替换为军工枪钢材质
+                if (m.color && m.color.r > 0.78 && m.color.g > 0.78 && m.color.b > 0.78) {
+                  mesh.material = mats.gunMetal;
+                } else {
+                  m.envMapIntensity = 1.2;
+                  m.needsUpdate = true;
+                }
+              }
             }
           }
         });
