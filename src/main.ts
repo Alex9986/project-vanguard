@@ -72,9 +72,9 @@ class VanguardGame {
   private sound = new SoundEngine();
 
   private viewModels: Partial<Record<WeaponId, WeaponViewModel>> = {};
-  private currentWeapon: WeaponId = 'm41x';
-  private ammoMag: Record<WeaponId, number> = { m41x: 30, vx9: 36, k88: 8, p22: 15 };
-  private ammoReserve: Record<WeaponId, number> = { m41x: 150, vx9: 180, k88: 48, p22: 90 };
+  private currentWeapon: WeaponId = 'ak47';
+  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, vx9: 36, k88: 8, p22: 15 };
+  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, vx9: 180, k88: 48, p22: 90 };
 
   // Local player state
   private myId = '';
@@ -512,10 +512,11 @@ class VanguardGame {
         e.preventDefault();
         this.jumpBufferUntil = performance.now() + 140;
       }
-      if (e.code === 'Digit1') this.switchWeapon('m41x');
-      if (e.code === 'Digit2') this.switchWeapon('vx9');
-      if (e.code === 'Digit3') this.switchWeapon('k88');
-      if (e.code === 'Digit4') this.switchWeapon('p22');
+      if (e.code === 'Digit1') this.switchWeapon('ak47');
+      if (e.code === 'Digit2') this.switchWeapon('m4a1');
+      if (e.code === 'Digit3') this.switchWeapon('vx9');
+      if (e.code === 'Digit4') this.switchWeapon('k88');
+      if (e.code === 'Digit5') this.switchWeapon('p22');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
       if (e.code === 'KeyG') this.triggerThrowGrenade();
@@ -1522,6 +1523,12 @@ class VanguardGame {
         vm.muzzleLight.intensity = 10;
       } else {
         vm.muzzleLight.intensity = 0;
+      }
+
+      // 真实 3D 高精枪机（Bolt Carrier）随开火高速往复后坐复进！
+      if (vm.boltNode && vm.boltRestX !== undefined) {
+        const boltTravel = Math.min(0.075, this.recoilKickZ * 1.15);
+        vm.boltNode.position.x = vm.boltRestX - boltTravel;
       }
     }
 

@@ -197,13 +197,22 @@ export class SoundEngine {
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = weapon === 'k88' ? 'sawtooth' : 'triangle';
-    const subStart = (weapon === 'k88' ? 195 : weapon === 'vx9' ? 150 : weapon === 'p22' ? 175 : 148) * jitter;
-    const subEnd = weapon === 'k88' ? 28 : 38;
-    const subDur = weapon === 'k88' ? 0.28 : weapon === 'vx9' ? 0.085 : 0.135;
+    const subStart =
+      (weapon === 'k88'
+        ? 195
+        : weapon === 'ak47'
+        ? 132
+        : weapon === 'm4a1'
+        ? 162
+        : weapon === 'vx9'
+        ? 150
+        : 175) * jitter;
+    const subEnd = weapon === 'k88' ? 28 : weapon === 'ak47' ? 32 : 38;
+    const subDur = weapon === 'k88' ? 0.28 : weapon === 'ak47' ? 0.175 : weapon === 'vx9' ? 0.085 : 0.13;
 
     sub.frequency.setValueAtTime(subStart, now);
     sub.frequency.exponentialRampToValueAtTime(subEnd, now + subDur);
-    subGain.gain.setValueAtTime(weapon === 'k88' ? 0.92 : 0.72, now);
+    subGain.gain.setValueAtTime(weapon === 'k88' ? 0.92 : weapon === 'ak47' ? 0.88 : 0.72, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
     sub.connect(subGain);
     subGain.connect(shotBus);
@@ -230,14 +239,23 @@ export class SoundEngine {
     body.buffer = this.noiseBuffer;
     const bodyFilter = this.ctx.createBiquadFilter();
     bodyFilter.type = 'bandpass';
-    const bodyFreq = (weapon === 'k88' ? 1200 : weapon === 'vx9' ? 2250 : weapon === 'p22' ? 1900 : 1380) * jitter;
+    const bodyFreq =
+      (weapon === 'k88'
+        ? 1200
+        : weapon === 'ak47'
+        ? 1080
+        : weapon === 'm4a1'
+        ? 1720
+        : weapon === 'vx9'
+        ? 2250
+        : 1900) * jitter;
     bodyFilter.frequency.setValueAtTime(bodyFreq, now);
     bodyFilter.frequency.exponentialRampToValueAtTime(bodyFreq * 0.42, now + (weapon === 'k88' ? 0.38 : 0.18));
-    bodyFilter.Q.value = weapon === 'k88' ? 0.55 : 0.85;
+    bodyFilter.Q.value = weapon === 'k88' ? 0.55 : weapon === 'ak47' ? 0.72 : 0.88;
 
     const bodyGain = this.ctx.createGain();
-    const tailDur = weapon === 'k88' ? 0.44 : weapon === 'vx9' ? 0.11 : weapon === 'p22' ? 0.15 : 0.21;
-    bodyGain.gain.setValueAtTime(weapon === 'k88' ? 0.88 : 0.65, now);
+    const tailDur = weapon === 'k88' ? 0.44 : weapon === 'ak47' ? 0.25 : weapon === 'vx9' ? 0.11 : weapon === 'p22' ? 0.15 : 0.19;
+    bodyGain.gain.setValueAtTime(weapon === 'k88' ? 0.88 : weapon === 'ak47' ? 0.8 : 0.65, now);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + tailDur);
     body.connect(bodyFilter);
     bodyFilter.connect(bodyGain);
@@ -250,7 +268,7 @@ export class SoundEngine {
       const mech = this.ctx.createOscillator();
       const mechGain = this.ctx.createGain();
       mech.type = weapon === 'k88' ? 'sawtooth' : 'square';
-      const mechStart = (weapon === 'k88' ? 2400 : weapon === 'm41x' ? 1150 : 880) * jitter;
+      const mechStart = (weapon === 'k88' ? 2400 : weapon === 'ak47' ? 760 : weapon === 'm4a1' ? 1240 : 880) * jitter;
       mech.frequency.setValueAtTime(mechStart, now + 0.012);
       mech.frequency.exponentialRampToValueAtTime(weapon === 'k88' ? 320 : 210, now + (weapon === 'k88' ? 0.24 : 0.065));
       mechGain.gain.setValueAtTime(weapon === 'k88' ? 0.26 : 0.1, now + 0.012);

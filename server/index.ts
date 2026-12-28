@@ -150,7 +150,7 @@ function syncBots(room: RoomState): void {
     while (existing.length < targetBots) {
       const id = `bot_${team}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const spawn = pickSpawn(team, room.mapId);
-      const weapons: WeaponId[] = ['m41x', 'vx9', 'm41x', 'k88'];
+      const weapons: WeaponId[] = ['ak47', 'm4a1', 'vx9', 'k88'];
       const bot: ServerPlayer = {
         id,
         name: names[idx % names.length],
@@ -738,6 +738,7 @@ const MIME_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.glb': 'model/gltf-binary',
 };
 
 const server = http.createServer((req, res) => {
@@ -820,7 +821,7 @@ wss.on('connection', (ws) => {
         alive: true,
         crouching: false,
         sliding: false,
-        weapon: 'm41x',
+        weapon: 'ak47',
         kills: 0,
         deaths: 0,
         score: 0,

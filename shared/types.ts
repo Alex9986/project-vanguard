@@ -2,7 +2,7 @@ export type Team = 'blue' | 'red';
 
 export type MapId = 'orbital' | 'dust2';
 
-export type WeaponId = 'm41x' | 'vx9' | 'k88' | 'p22';
+export type WeaponId = 'ak47' | 'm4a1' | 'vx9' | 'k88' | 'p22';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -30,33 +30,57 @@ export interface WeaponSpec {
 }
 
 export const WEAPONS: Record<WeaponId, WeaponSpec> = {
-  m41x: {
-    id: 'm41x',
+  ak47: {
+    id: 'ak47',
     slot: 0,
-    name: 'M41-X PULSE RIFLE',
-    shortName: 'M41-X',
+    name: 'AK-47 KALASHNIKOV',
+    shortName: 'AK-47',
     category: 'rifle',
-    damage: 27,
-    headshotMult: 1.85,
-    rpm: 740,
+    damage: 36,
+    headshotMult: 2.8,
+    rpm: 600,
+    magSize: 30,
+    reserveMax: 120,
+    reloadTime: 2.0,
+    automatic: true,
+    spreadHip: 0.02,
+    spreadAds: 0.0024,
+    recoilPitch: 0.019,
+    recoilYaw: 0.008,
+    recoilKickZ: 0.068,
+    adsFov: 56,
+    adsSpeed: 11,
+    range: 200,
+    tracerColor: 0xffc04d,
+    accentColor: '#ffc04d',
+  },
+  m4a1: {
+    id: 'm4a1',
+    slot: 1,
+    name: 'M4A1 CARBINE',
+    shortName: 'M4A1',
+    category: 'rifle',
+    damage: 30,
+    headshotMult: 2.2,
+    rpm: 666,
     magSize: 30,
     reserveMax: 150,
     reloadTime: 1.75,
     automatic: true,
-    spreadHip: 0.018,
-    spreadAds: 0.0022,
-    recoilPitch: 0.014,
-    recoilYaw: 0.006,
-    recoilKickZ: 0.055,
-    adsFov: 56,
-    adsSpeed: 12,
-    range: 185,
+    spreadHip: 0.015,
+    spreadAds: 0.0016,
+    recoilPitch: 0.013,
+    recoilYaw: 0.0045,
+    recoilKickZ: 0.05,
+    adsFov: 50,
+    adsSpeed: 13,
+    range: 210,
     tracerColor: 0x38e8ff,
     accentColor: '#38e8ff',
   },
   vx9: {
     id: 'vx9',
-    slot: 1,
+    slot: 2,
     name: 'VX-9 VECTOR SMG',
     shortName: 'VX-9',
     category: 'smg',
@@ -80,7 +104,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   },
   k88: {
     id: 'k88',
-    slot: 2,
+    slot: 3,
     name: 'K-88 RAIL DMR',
     shortName: 'K-88',
     category: 'dmr',
@@ -104,7 +128,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   },
   p22: {
     id: 'p22',
-    slot: 3,
+    slot: 4,
     name: 'P-22 TACTICAL PISTOL',
     shortName: 'P-22',
     category: 'pistol',
@@ -128,7 +152,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['m41x', 'vx9', 'k88', 'p22'];
+export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'vx9', 'k88', 'p22'];
 
 export interface Vec3 {
   x: number;
