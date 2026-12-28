@@ -37,10 +37,14 @@ interface SparkFx {
 
 interface ExplosionFx {
   mesh: THREE.Mesh;
-  light: THREE.PointLight;
   createdAt: number;
   duration: number;
   maxScale: number;
+}
+
+interface GrenadeEntity {
+  mesh: THREE.Mesh;
+  targetPos: THREE.Vector3;
 }
 
 interface ShieldEntity {
@@ -132,7 +136,18 @@ class VanguardGame {
   private pingMs = 12;
   private lastStateSendAt = 0;
   private remoteEntities = new Map<string, RemoteEntity>();
-  private grenadeMeshes = new Map<string, THREE.Mesh>();
+  private grenadeEntities = new Map<string, GrenadeEntity>();
+  private grenadeGeo = new THREE.SphereGeometry(0.14, 10, 10);
+  private grenadeMat = new THREE.MeshStandardMaterial({
+    color: 0x222831,
+    emissive: 0xff3b30,
+    emissiveIntensity: 2.2,
+    roughness: 0.35,
+    metalness: 0.7,
+  });
+  private explosionGeo = new THREE.SphereGeometry(0.6, 14, 14);
+  private explosionLight!: THREE.PointLight;
+  private explosionLightUntil = 0;
   private shieldEntities = new Map<string, ShieldEntity>();
   private explosions: ExplosionFx[] = [];
   private decalPool: THREE.Mesh[] = [];
@@ -142,6 +157,7 @@ class VanguardGame {
   private tracers: TracerFx[] = [];
   private sparks: SparkFx[] = [];
   private sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+  private sparkMats = new Map<number, THREE.MeshBasicMaterial>();
   private matchOverInterval = 0;
 
   // Perf counters
@@ -275,6 +291,11 @@ class VanguardGame {
 
     const mats = createMaterialBank();
     this.hardpointVisual = buildArenaScene(this.scene, mats);
+
+    // 预创建常驻爆炸动态光源（初始强度为 0），避免爆炸时动态 add/remove PointLight 触发全场景 Shader 重编译卡顿！
+    this.explosionLight = new THREE.PointLight(0xff7b29, 0, 24, 1.5);
+    this.explosionLight.position.set(0, -100, 0);
+    this.scene.add(this.explosionLight);
 
     // 构建 4 把第一人称 3D 武器
     for (const wId of WEAPON_ORDER) {
@@ -875,7 +896,7 @@ class VanguardGame {
     this.sound.playGrenadeThrow();
     const origin = this.camera.position.clone();
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
-    origin.addScaledVector(dir, 0.7);
+    origin.addScaledVector(dir, 0.35);
     this.sendWs({
       type: 'throwGrenade',
       origin: { x: origin.x, y: origin.y, z: origin.z },
@@ -1021,7 +1042,11 @@ class VanguardGame {
   }
 
   private spawnSparks(point: Vec3, color: number, count: number): void {
-    const mat = new THREE.MeshBasicMaterial({ color });
+    let mat = this.sparkMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color });
+      this.sparkMats.set(color, mat);
+    }
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
       mesh.position.set(point.x, point.y, point.z);
@@ -1106,27 +1131,21 @@ class VanguardGame {
     const active = new Set<string>();
     for (const g of list) {
       active.add(g.id);
-      let mesh = this.grenadeMeshes.get(g.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.14, 12, 12),
-          new THREE.MeshStandardMaterial({
-            color: 0x222831,
-            emissive: 0xff3b30,
-            emissiveIntensity: 2.2,
-            roughness: 0.35,
-            metalness: 0.7,
-          })
-        );
+      let ent = this.grenadeEntities.get(g.id);
+      if (!ent) {
+        const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMat);
+        mesh.position.set(g.x, g.y, g.z);
         this.scene.add(mesh);
-        this.grenadeMeshes.set(g.id, mesh);
+        ent = { mesh, targetPos: new THREE.Vector3(g.x, g.y, g.z) };
+        this.grenadeEntities.set(g.id, ent);
+      } else {
+        ent.targetPos.set(g.x, g.y, g.z);
       }
-      mesh.position.set(g.x, g.y, g.z);
     }
-    for (const [id, mesh] of this.grenadeMeshes.entries()) {
+    for (const [id, ent] of this.grenadeEntities.entries()) {
       if (!active.has(id)) {
-        this.scene.remove(mesh);
-        this.grenadeMeshes.delete(id);
+        this.scene.remove(ent.mesh);
+        this.grenadeEntities.delete(id);
       }
     }
   }
@@ -1186,7 +1205,7 @@ class VanguardGame {
 
   private spawnExplosionFx(pos: Vec3, radius: number): void {
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.6, 18, 18),
+      this.explosionGeo,
       new THREE.MeshBasicMaterial({
         color: 0xff6a1a,
         transparent: true,
@@ -1196,18 +1215,18 @@ class VanguardGame {
     mesh.position.set(pos.x, pos.y + 0.3, pos.z);
     this.scene.add(mesh);
 
-    const light = new THREE.PointLight(0xff7b29, 32, radius * 2.6, 1.5);
-    light.position.set(pos.x, pos.y + 0.8, pos.z);
-    this.scene.add(light);
+    // 复用常驻爆炸光源（0 Shader 重编译开销）
+    this.explosionLight.position.set(pos.x, pos.y + 0.8, pos.z);
+    this.explosionLight.intensity = 34;
+    this.explosionLightUntil = performance.now() + 460;
 
     this.explosions.push({
       mesh,
-      light,
       createdAt: performance.now(),
       duration: 460,
       maxScale: radius * 0.72,
     });
-    this.spawnSparks(pos, 0xff922b, 26);
+    this.spawnSparks(pos, 0xff922b, 18);
   }
 
   private showMatchOver(data: MatchOverData): void {
@@ -1529,21 +1548,33 @@ class VanguardGame {
       }
     }
 
+    // 平滑插值手雷飞行轨迹与旋转
+    for (const ent of this.grenadeEntities.values()) {
+      ent.mesh.position.lerp(ent.targetPos, Math.min(1, dt * 22));
+      ent.mesh.rotation.x += dt * 10;
+      ent.mesh.rotation.z += dt * 8;
+    }
+
+    // 衰减常驻爆炸光源
+    if (this.explosionLightUntil > now) {
+      const rem = (this.explosionLightUntil - now) / 460;
+      this.explosionLight.intensity = rem * 34;
+    } else if (this.explosionLight.intensity > 0) {
+      this.explosionLight.intensity = 0;
+    }
+
     // 更新爆炸冲击波球体
     for (let i = this.explosions.length - 1; i >= 0; i--) {
       const ex = this.explosions[i];
       const t = (now - ex.createdAt) / ex.duration;
       if (t >= 1) {
         this.scene.remove(ex.mesh);
-        this.scene.remove(ex.light);
-        ex.mesh.geometry.dispose();
         (ex.mesh.material as THREE.Material).dispose();
         this.explosions.splice(i, 1);
       } else {
         const s = 1 + t * ex.maxScale;
         ex.mesh.scale.setScalar(s);
         (ex.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
-        ex.light.intensity = (1 - t) * 32;
       }
     }
 

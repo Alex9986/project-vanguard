@@ -304,6 +304,25 @@ function isBlockedXZ(x: number, z: number, radius = 0.55): boolean {
   return false;
 }
 
+function isGrenadeBlocked3D(x: number, y: number, z: number, radius = 0.16): boolean {
+  if (Math.abs(x) > MAP_HALF_SIZE - 0.6 || Math.abs(z) > MAP_HALF_SIZE - 0.6) return true;
+  for (const b of MAP_BOXES) {
+    if (b.rampDir) continue;
+    const minY = b.y - b.h * 0.5 - radius;
+    const maxY = b.y + b.h * 0.5 + radius;
+    if (y < minY || y > maxY) continue;
+    if (
+      x > b.x - b.w * 0.5 - radius &&
+      x < b.x + b.w * 0.5 + radius &&
+      z > b.z - b.d * 0.5 - radius &&
+      z < b.z + b.d * 0.5 + radius
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function updateGrenades(room: RoomState, dt: number, now: number): void {
   const gravity = 20;
   for (let i = room.grenades.length - 1; i >= 0; i--) {
@@ -312,23 +331,29 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
 
     const nx = g.x + g.vx * dt;
     const nz = g.z + g.vz * dt;
-    if (isBlockedXZ(nx, g.z, 0.2)) {
+    if (isGrenadeBlocked3D(nx, g.y, g.z)) {
       g.vx = -g.vx * 0.45;
     } else {
       g.x = nx;
     }
-    if (isBlockedXZ(g.x, nz, 0.2)) {
+    if (isGrenadeBlocked3D(g.x, g.y, nz)) {
       g.vz = -g.vz * 0.45;
     } else {
       g.z = nz;
     }
 
-    g.y += g.vy * dt;
-    if (g.y < 0.16) {
+    const ny = g.y + g.vy * dt;
+    if (ny < 0.16) {
       g.y = 0.16;
       g.vy = Math.abs(g.vy) > 1.8 ? -g.vy * 0.42 : 0;
       g.vx *= 0.72;
       g.vz *= 0.72;
+    } else if (isGrenadeBlocked3D(g.x, ny, g.z)) {
+      g.vy = -g.vy * 0.35;
+      g.vx *= 0.75;
+      g.vz *= 0.75;
+    } else {
+      g.y = ny;
     }
 
     if (now >= g.explodeAt) {
