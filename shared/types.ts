@@ -2,7 +2,9 @@ export type Team = 'blue' | 'red';
 
 export type MapId = 'frostbite' | 'neoncity' | 'orbital';
 
-export type WeaponId = 'ak47' | 'm4a1' | 'an94' | 'awm' | 'vx9' | 'p22' | 'launcher';
+export type GameMode = 'hardpoint' | 'escort';
+
+export type WeaponId = 'ak47' | 'm4a1' | 'an94' | 'awm' | 'vx9' | 'p22' | 'launcher' | 'bow';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -198,9 +200,33 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     tracerColor: 0xff6b1a,
     accentColor: '#ff6b1a',
   },
+  bow: {
+    id: 'bow',
+    slot: 7,
+    name: 'STORM BOW · 风暴战弓',
+    shortName: 'BOW',
+    category: 'dmr',
+    damage: 115,
+    headshotMult: 2.2,
+    rpm: 90,
+    magSize: 1,
+    reserveMax: 999,
+    reloadTime: 0.4,
+    automatic: false,
+    spreadHip: 0.001,
+    spreadAds: 0.0005,
+    recoilPitch: 0.022,
+    recoilYaw: 0.002,
+    recoilKickZ: 0.04,
+    adsFov: 56,
+    adsSpeed: 8,
+    range: 260,
+    tracerColor: 0x38e8ff,
+    accentColor: '#38e8ff',
+  },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm', 'vx9', 'p22', 'launcher'];
+export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm', 'vx9', 'p22', 'launcher', 'bow'];
 
 export interface Vec3 {
   x: number;
@@ -243,6 +269,21 @@ export interface HardpointState {
   timeLeft: number;
 }
 
+export interface PayloadState {
+  progress: number; // 0..1
+  checkpoint: number; // 0, 1 (0.33), 2 (0.66)
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  attackers: number;
+  contested: boolean;
+  rollingBack: boolean;
+  timeLeft: number;
+  overtime: boolean;
+  overtimeBar: number; // 0..1
+}
+
 export type GrenadeType = 'frag' | 'flash' | 'smoke' | 'launcher';
 
 export interface GrenadeSnapshot {
@@ -261,6 +302,17 @@ export interface SmokeCloudSnapshot {
   y: number;
   z: number;
   radius: number;
+}
+
+export interface ArrowSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  team: Team;
 }
 
 export interface ShieldSnapshot {
@@ -316,6 +368,7 @@ export type ClientMessage =
       team: Team;
       room: string;
       mapId: MapId;
+      mode: GameMode;
       botsEnabled: boolean;
     }
   | {
@@ -349,6 +402,12 @@ export type ClientMessage =
       dir: Vec3;
     }
   | {
+      type: 'shootArrow';
+      origin: Vec3;
+      dir: Vec3;
+      charge: number; // 0..1
+    }
+  | {
       type: 'deployShield';
       pos: Vec3;
       yaw: number;
@@ -372,19 +431,23 @@ export type ServerMessage =
       id: string;
       room: string;
       mapId: MapId;
+      mode: GameMode;
       spawn: Vec3;
       yaw: number;
     }
   | {
       type: 'snapshot';
       mapId: MapId;
+      mode: GameMode;
       players: PlayerSnapshot[];
       grenades: GrenadeSnapshot[];
+      arrows: ArrowSnapshot[];
       smokes: SmokeCloudSnapshot[];
       shields: ShieldSnapshot[];
       scoreBlue: number;
       scoreRed: number;
       hardpoint: HardpointState;
+      payload?: PayloadState;
       botsEnabled: boolean;
     }
   | {

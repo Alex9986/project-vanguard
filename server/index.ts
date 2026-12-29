@@ -5,12 +5,15 @@ import os from 'node:os';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   WEAPONS,
+  type ArrowSnapshot,
   type ClientMessage,
+  type GameMode,
   type GrenadeSnapshot,
   type GrenadeType,
   type HardpointState,
   type MapId,
   type MatchOverData,
+  type PayloadState,
   type PlayerSnapshot,
   type ServerMessage,
   type ShieldSnapshot,
@@ -19,7 +22,7 @@ import {
   type Vec3,
   type WeaponId,
 } from '../shared/types.ts';
-import { getMapDef, MAP_HALF_SIZE, raycastMap } from '../shared/mapData.ts';
+import { getMapDef, raycastMap, samplePayloadPath } from '../shared/mapData.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
@@ -55,6 +58,12 @@ interface ServerSmoke extends SmokeCloudSnapshot {
   expiresAt: number;
 }
 
+interface ServerArrow extends ArrowSnapshot {
+  ownerId: string;
+  charge: number;
+  expiresAt: number;
+}
+
 interface ServerShield extends ShieldSnapshot {
   expiresAt: number;
 }
@@ -62,8 +71,10 @@ interface ServerShield extends ShieldSnapshot {
 interface RoomState {
   id: string;
   mapId: MapId;
+  mode: GameMode;
   players: Map<string, ServerPlayer>;
   grenades: ServerGrenade[];
+  arrows: ServerArrow[];
   smokes: ServerSmoke[];
   shields: ServerShield[];
   scoreBlue: number;
@@ -71,6 +82,14 @@ interface RoomState {
   hardpointIndex: number;
   hardpointTimer: number;
   hardpointOwner: Team | 'contested' | 'neutral';
+  // 守望先锋护送推车状态
+  payloadProgress: number;
+  payloadCheckpoint: number;
+  payloadIdleTime: number;
+  payloadTimeLeft: number;
+  payloadOvertime: boolean;
+  payloadOvertimeBar: number;
+  payloadState: PayloadState;
   botsEnabled: boolean;
   matchEndUntil: number;
   lastTickAt: number;
@@ -94,16 +113,20 @@ function getLanIps(): string[] {
   return ips;
 }
 
-function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId): RoomState {
+function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId, mode: GameMode): RoomState {
   const key = (roomId || 'ALPHA-1').trim().toUpperCase().slice(0, 16) || 'ALPHA-1';
   let room = rooms.get(key);
   if (!room) {
     const validMap: MapId = mapId === 'neoncity' || mapId === 'orbital' ? mapId : 'frostbite';
+    const validMode: GameMode = mode === 'escort' ? 'escort' : 'hardpoint';
+    const p0 = samplePayloadPath(getMapDef(validMap).payloadPath, 0);
     room = {
       id: key,
       mapId: validMap,
+      mode: validMode,
       players: new Map(),
       grenades: [],
+      arrows: [],
       smokes: [],
       shields: [],
       scoreBlue: 0,
@@ -111,6 +134,26 @@ function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId): Ro
       hardpointIndex: 0,
       hardpointTimer: 60,
       hardpointOwner: 'neutral',
+      payloadProgress: 0,
+      payloadCheckpoint: 0,
+      payloadIdleTime: 0,
+      payloadTimeLeft: 180,
+      payloadOvertime: false,
+      payloadOvertimeBar: 1,
+      payloadState: {
+        progress: 0,
+        checkpoint: 0,
+        x: p0.x,
+        y: p0.y,
+        z: p0.z,
+        yaw: p0.yaw,
+        attackers: 0,
+        contested: false,
+        rollingBack: false,
+        timeLeft: 180,
+        overtime: false,
+        overtimeBar: 1,
+      },
       botsEnabled,
       matchEndUntil: 0,
       lastTickAt: Date.now(),
@@ -550,6 +593,100 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
   }
 }
 
+/**
+ * 步进半藏风暴弓实体 3D 抛物线箭矢（支持墙体/护盾阻挡与精确爆头/躯干命中！）
+ */
+function updateArrows(room: RoomState, dt: number, now: number): void {
+  const gravity = 15.5;
+  for (let i = room.arrows.length - 1; i >= 0; i--) {
+    const a = room.arrows[i];
+    if (now >= a.expiresAt) {
+      room.arrows.splice(i, 1);
+      continue;
+    }
+
+    const prev: Vec3 = { x: a.x, y: a.y, z: a.z };
+    a.vy -= gravity * dt;
+    const next: Vec3 = {
+      x: a.x + a.vx * dt,
+      y: a.y + a.vy * dt,
+      z: a.z + a.vz * dt,
+    };
+
+    const segDx = next.x - prev.x;
+    const segDy = next.y - prev.y;
+    const segDz = next.z - prev.z;
+    const segLen = Math.hypot(segDx, segDy, segDz);
+    if (segLen < 1e-4) continue;
+    const dir: Vec3 = { x: segDx / segLen, y: segDy / segLen, z: segDz / segLen };
+
+    // 1. 检测是否撞墙/地面
+    const wallHit = raycastMap(prev, dir, segLen, room.mapId);
+    const maxDist = wallHit.hit ? wallHit.dist : segLen;
+
+    // 2. 检测是否被敌方能量盾拦截
+    const endPt: Vec3 = {
+      x: prev.x + dir.x * maxDist,
+      y: prev.y + dir.y * maxDist,
+      z: prev.z + dir.z * maxDist,
+    };
+    const shieldHit = findBlockingShield(prev, endPt, a.team, room.shields);
+    if (shieldHit) {
+      const dmg = Math.round(45 + a.charge * 80);
+      shieldHit.shield.hp -= dmg;
+      if (shieldHit.shield.hp <= 0) {
+        room.shields = room.shields.filter((s) => s.id !== shieldHit.shield.id);
+      }
+      room.arrows.splice(i, 1);
+      continue;
+    }
+
+    // 3. 检测是否命中敌方干员（胶囊体线段距离判定，区分爆头与躯干）
+    const owner = room.players.get(a.ownerId);
+    let hitVictim: ServerPlayer | null = null;
+    let isHead = false;
+    let hitPos: Vec3 = endPt;
+
+    if (owner) {
+      for (const p of room.players.values()) {
+        if (!p.alive || p.team === a.team) continue;
+        // 计算玩家中心到箭矢线段最近点
+        const px = p.x - prev.x;
+        const py = p.y + 1.05 - prev.y;
+        const pz = p.z - prev.z;
+        const proj = Math.max(0, Math.min(maxDist, px * dir.x + py * dir.y + pz * dir.z));
+        const cx = prev.x + dir.x * proj;
+        const cy = prev.y + dir.y * proj;
+        const cz = prev.z + dir.z * proj;
+        const horizDist = Math.hypot(cx - p.x, cz - p.z);
+        if (horizDist < 0.62 && cy >= p.y && cy <= p.y + 1.95) {
+          hitVictim = p;
+          isHead = cy >= p.y + 1.42;
+          hitPos = { x: cx, y: cy, z: cz };
+          break;
+        }
+      }
+    }
+
+    if (hitVictim && owner) {
+      const baseDmg = Math.round(40 + a.charge * 80); // 满蓄力 120，爆头 264 一箭秒杀！
+      const finalDmg = Math.round(baseDmg * (isHead ? 2.2 : 1));
+      applyDamage(room, owner, hitVictim, 'bow', isHead, finalDmg, hitPos);
+      room.arrows.splice(i, 1);
+      continue;
+    }
+
+    if (wallHit.hit || next.y <= 0.05) {
+      room.arrows.splice(i, 1);
+      continue;
+    }
+
+    a.x = next.x;
+    a.y = next.y;
+    a.z = next.z;
+  }
+}
+
 function getBotSupportHeight(x: number, z: number, currentY: number, mapId: MapId): number {
   const boxes = getMapDef(mapId).boxes;
   let maxGround = 0;
@@ -621,9 +758,15 @@ function moveBotSmart(bot: ServerPlayer, vx: number, vz: number, dt: number, map
 }
 
 function updateBots(room: RoomState, dt: number, now: number): void {
-  const hpDef = getMapDef(room.mapId).hardpoints[room.hardpointIndex % getMapDef(room.mapId).hardpoints.length];
+  const mapDef = getMapDef(room.mapId);
+  const hpDef = mapDef.hardpoints[room.hardpointIndex % mapDef.hardpoints.length];
+  // 推车模式下 AI 自动围绕运载车推进与拦截！
+  const objPos: Vec3 =
+    room.mode === 'escort'
+      ? { x: room.payloadState.x, y: room.payloadState.y, z: room.payloadState.z }
+      : { x: hpDef.x, y: hpDef.y, z: hpDef.z };
   const players = [...room.players.values()];
-  const half = getMapDef(room.mapId).halfSize;
+  const half = mapDef.halfSize;
 
   for (const bot of players) {
     if (!bot.isBot || !bot.alive) continue;
@@ -810,14 +953,14 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         const flank = Math.random() < 0.35;
         bot.botTargetPos = flank
           ? {
-              x: Math.max(-half + 6, Math.min(half - 6, hpDef.x + (Math.random() - 0.5) * 44)),
-              y: hpDef.y,
-              z: Math.max(-half + 6, Math.min(half - 6, hpDef.z + (Math.random() - 0.5) * 44)),
+              x: Math.max(-half + 6, Math.min(half - 6, objPos.x + (Math.random() - 0.5) * 44)),
+              y: objPos.y,
+              z: Math.max(-half + 6, Math.min(half - 6, objPos.z + (Math.random() - 0.5) * 44)),
             }
           : {
-              x: hpDef.x + (Math.random() - 0.5) * 10,
-              y: hpDef.y,
-              z: hpDef.z + (Math.random() - 0.5) * 10,
+              x: objPos.x + (Math.random() - 0.5) * 8,
+              y: objPos.y,
+              z: objPos.z + (Math.random() - 0.5) * 8,
             };
       }
       const dx = bot.botTargetPos.x - bot.x;
@@ -883,7 +1026,14 @@ function resetMatch(room: RoomState): void {
   room.hardpointIndex = 0;
   room.hardpointTimer = 60;
   room.hardpointOwner = 'neutral';
+  room.payloadProgress = 0;
+  room.payloadCheckpoint = 0;
+  room.payloadIdleTime = 0;
+  room.payloadTimeLeft = 180;
+  room.payloadOvertime = false;
+  room.payloadOvertimeBar = 1;
   room.grenades = [];
+  room.arrows = [];
   room.smokes = [];
   room.shields = [];
   room.matchEndUntil = 0;
@@ -968,49 +1118,149 @@ function tickRooms(): void {
       }
     }
 
-    // 热点逻辑
-    const mapHardpoints = getMapDef(room.mapId).hardpoints;
-    room.hardpointTimer -= dt;
-    if (room.hardpointTimer <= 0) {
-      room.hardpointIndex = (room.hardpointIndex + 1) % mapHardpoints.length;
-      room.hardpointTimer = 60;
-    }
-
+    // ===== 模式逻辑：热点争夺 vs 守望先锋护送推车 =====
+    const mapDef = getMapDef(room.mapId);
+    const mapHardpoints = mapDef.hardpoints;
     const hpDef = mapHardpoints[room.hardpointIndex % mapHardpoints.length];
-    let blueIn = 0;
-    let redIn = 0;
-    for (const p of room.players.values()) {
-      if (!p.alive) continue;
-      const d = Math.hypot(p.x - hpDef.x, p.z - hpDef.z);
-      const dy = Math.abs(p.y - hpDef.y);
-      if (d <= hpDef.radius && dy < 2.8) {
-        if (p.team === 'blue') blueIn++;
-        else redIn++;
+
+    if (room.mode === 'escort') {
+      const pPos = samplePayloadPath(mapDef.payloadPath, room.payloadProgress);
+      let blueNear = 0;
+      let redNear = 0;
+      for (const p of room.players.values()) {
+        if (!p.alive) continue;
+        const d = Math.hypot(p.x - pPos.x, p.z - pPos.z);
+        if (d <= 6.8 && Math.abs(p.y - pPos.y) < 3.5) {
+          if (p.team === 'blue') {
+            blueNear++;
+            // 守望先锋特色：进攻方贴车每秒回复 10 HP！
+            if (p.hp < 100) p.hp = Math.min(100, p.hp + dt * 10);
+          } else {
+            redNear++;
+          }
+        }
       }
-    }
-    if (blueIn > 0 && redIn > 0) {
-      room.hardpointOwner = 'contested';
-    } else if (blueIn > 0) {
-      room.hardpointOwner = 'blue';
-      room.scoreBlue += dt * 3;
-    } else if (redIn > 0) {
-      room.hardpointOwner = 'red';
-      room.scoreRed += dt * 3;
+
+      const contested = blueNear > 0 && redNear > 0;
+      let rollingBack = false;
+      const floorProgress = room.payloadCheckpoint === 2 ? 0.66 : room.payloadCheckpoint === 1 ? 0.33 : 0;
+
+      if (blueNear > 0 && !contested) {
+        // 1/2/3 人推车加速（3人达最大 1.33x 速度）
+        const mult = blueNear >= 3 ? 1.33 : blueNear === 2 ? 1.18 : 1.0;
+        room.payloadProgress = Math.min(1, room.payloadProgress + dt * 0.0115 * mult);
+        room.payloadIdleTime = 0;
+      } else if (blueNear === 0 && redNear === 0) {
+        room.payloadIdleTime += dt;
+        if (room.payloadIdleTime > 5 && room.payloadProgress > floorProgress) {
+          rollingBack = true;
+          room.payloadProgress = Math.max(floorProgress, room.payloadProgress - dt * 0.0045);
+        }
+      } else {
+        room.payloadIdleTime = 0;
+      }
+
+      // 检查点锁定与加时奖励 (+60s)
+      if (room.payloadCheckpoint < 1 && room.payloadProgress >= 0.33) {
+        room.payloadCheckpoint = 1;
+        room.payloadTimeLeft += 60;
+      } else if (room.payloadCheckpoint < 2 && room.payloadProgress >= 0.66) {
+        room.payloadCheckpoint = 2;
+        room.payloadTimeLeft += 60;
+      }
+
+      // 倒计时与加时赛 (Overtime)
+      if (!room.payloadOvertime) {
+        room.payloadTimeLeft = Math.max(0, room.payloadTimeLeft - dt);
+        if (room.payloadTimeLeft <= 0) {
+          if (blueNear > 0) {
+            room.payloadOvertime = true;
+            room.payloadOvertimeBar = 1;
+          } else {
+            triggerMatchOver(room, 'red', now);
+            continue;
+          }
+        }
+      } else {
+        if (blueNear > 0) {
+          room.payloadOvertimeBar = 1;
+        } else {
+          room.payloadOvertimeBar = Math.max(0, room.payloadOvertimeBar - dt * 0.32);
+          if (room.payloadOvertimeBar <= 0) {
+            triggerMatchOver(room, 'red', now);
+            continue;
+          }
+        }
+      }
+
+      const updatedPos = samplePayloadPath(mapDef.payloadPath, room.payloadProgress);
+      room.payloadState = {
+        progress: Number(room.payloadProgress.toFixed(4)),
+        checkpoint: room.payloadCheckpoint,
+        x: Number(updatedPos.x.toFixed(2)),
+        y: Number(updatedPos.y.toFixed(2)),
+        z: Number(updatedPos.z.toFixed(2)),
+        yaw: Number(updatedPos.yaw.toFixed(3)),
+        attackers: blueNear,
+        contested,
+        rollingBack,
+        timeLeft: Math.ceil(room.payloadTimeLeft),
+        overtime: room.payloadOvertime,
+        overtimeBar: Number(room.payloadOvertimeBar.toFixed(3)),
+      };
+
+      room.scoreBlue = Math.round(room.payloadProgress * 100);
+      room.scoreRed = Math.max(0, 100 - room.scoreBlue);
+
+      if (room.payloadProgress >= 1) {
+        triggerMatchOver(room, 'blue', now);
+        continue;
+      }
     } else {
-      room.hardpointOwner = 'neutral';
+      room.hardpointTimer -= dt;
+      if (room.hardpointTimer <= 0) {
+        room.hardpointIndex = (room.hardpointIndex + 1) % mapHardpoints.length;
+        room.hardpointTimer = 60;
+      }
+
+      let blueIn = 0;
+      let redIn = 0;
+      for (const p of room.players.values()) {
+        if (!p.alive) continue;
+        const d = Math.hypot(p.x - hpDef.x, p.z - hpDef.z);
+        const dy = Math.abs(p.y - hpDef.y);
+        if (d <= hpDef.radius && dy < 2.8) {
+          if (p.team === 'blue') blueIn++;
+          else redIn++;
+        }
+      }
+      if (blueIn > 0 && redIn > 0) {
+        room.hardpointOwner = 'contested';
+      } else if (blueIn > 0) {
+        room.hardpointOwner = 'blue';
+        room.scoreBlue += dt * 3;
+      } else if (redIn > 0) {
+        room.hardpointOwner = 'red';
+        room.scoreRed += dt * 3;
+      } else {
+        room.hardpointOwner = 'neutral';
+      }
     }
 
     updateGrenades(room, dt, now);
+    updateArrows(room, dt, now);
     updateBots(room, dt, now);
 
-    // 胜利判定与 MVP 结算
-    if (room.scoreBlue >= MATCH_TARGET_SCORE) {
-      triggerMatchOver(room, 'blue', now);
-      continue;
-    }
-    if (room.scoreRed >= MATCH_TARGET_SCORE) {
-      triggerMatchOver(room, 'red', now);
-      continue;
+    // 热点模式胜利判定
+    if (room.mode === 'hardpoint') {
+      if (room.scoreBlue >= MATCH_TARGET_SCORE) {
+        triggerMatchOver(room, 'blue', now);
+        continue;
+      }
+      if (room.scoreRed >= MATCH_TARGET_SCORE) {
+        triggerMatchOver(room, 'red', now);
+        continue;
+      }
     }
 
     const hpState: HardpointState = {
@@ -1051,6 +1301,7 @@ function tickRooms(): void {
     broadcast(room, {
       type: 'snapshot',
       mapId: room.mapId,
+      mode: room.mode,
       players: snapshots,
       grenades: room.grenades.map((g) => ({
         id: g.id,
@@ -1060,6 +1311,16 @@ function tickRooms(): void {
         x: Number(g.x.toFixed(2)),
         y: Number(g.y.toFixed(2)),
         z: Number(g.z.toFixed(2)),
+      })),
+      arrows: room.arrows.map((a) => ({
+        id: a.id,
+        x: Number(a.x.toFixed(2)),
+        y: Number(a.y.toFixed(2)),
+        z: Number(a.z.toFixed(2)),
+        vx: Number(a.vx.toFixed(1)),
+        vy: Number(a.vy.toFixed(1)),
+        vz: Number(a.vz.toFixed(1)),
+        team: a.team,
       })),
       smokes: room.smokes.map((s) => ({
         id: s.id,
@@ -1082,6 +1343,7 @@ function tickRooms(): void {
       scoreBlue: Math.floor(room.scoreBlue),
       scoreRed: Math.floor(room.scoreRed),
       hardpoint: hpState,
+      payload: room.mode === 'escort' ? room.payloadState : undefined,
       botsEnabled: room.botsEnabled,
     });
   }
@@ -1154,7 +1416,7 @@ wss.on('connection', (ws) => {
         currentRoom.players.delete(playerId);
         syncBots(currentRoom);
       }
-      const room = getOrCreateRoom(msg.room, msg.botsEnabled, msg.mapId || 'frostbite');
+      const room = getOrCreateRoom(msg.room, msg.botsEnabled, msg.mapId || 'frostbite', msg.mode || 'hardpoint');
       room.botsEnabled = msg.botsEnabled;
       currentRoom = room;
       playerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1200,6 +1462,7 @@ wss.on('connection', (ws) => {
         id: playerId,
         room: room.id,
         mapId: room.mapId,
+        mode: room.mode,
         spawn: spawn.pos,
         yaw: spawn.yaw,
       });
@@ -1298,6 +1561,29 @@ wss.on('connection', (ws) => {
         hp: 420,
         maxHp: 420,
         expiresAt: now + 18000,
+      });
+      return;
+    }
+
+    if (msg.type === 'shootArrow') {
+      if (!player.alive || currentRoom.matchEndUntil > 0) return;
+      const now = Date.now();
+      if (now - player.lastShotAt < 260) return;
+      player.lastShotAt = now;
+      const charge = Math.max(0.05, Math.min(1, msg.charge));
+      const speed = 28 + charge * 46; // 满蓄力 74 m/s 极速利箭！
+      currentRoom.arrows.push({
+        id: `ar_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        ownerId: player.id,
+        team: player.team,
+        x: msg.origin.x + msg.dir.x * 0.45,
+        y: msg.origin.y + msg.dir.y * 0.45,
+        z: msg.origin.z + msg.dir.z * 0.45,
+        vx: msg.dir.x * speed,
+        vy: msg.dir.y * speed + (1 - charge) * 1.5,
+        vz: msg.dir.z * speed,
+        charge,
+        expiresAt: now + 3500,
       });
       return;
     }

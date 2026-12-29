@@ -5,13 +5,16 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import {
   WEAPONS,
   WEAPON_ORDER,
+  type ArrowSnapshot,
   type ClientMessage,
+  type GameMode,
   type GrenadeSnapshot,
   type GrenadeType,
   type HardpointState,
   type KillFeedEvent,
   type MapId,
   type MatchOverData,
+  type PayloadState,
   type PlayerSnapshot,
   type ServerMessage,
   type ShieldSnapshot,
@@ -83,15 +86,21 @@ class VanguardGame {
 
   private viewModels: Partial<Record<WeaponId, WeaponViewModel>> = {};
   private currentWeapon: WeaponId = 'ak47';
-  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, an94: 30, awm: 5, vx9: 36, p22: 15, launcher: 5 };
-  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, an94: 150, awm: 35, vx9: 180, p22: 90, launcher: 35 };
+  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, an94: 30, awm: 5, vx9: 36, p22: 15, launcher: 5, bow: 1 };
+  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, an94: 150, awm: 35, vx9: 180, p22: 90, launcher: 35, bow: 999 };
 
   // Local player state
   private myId = '';
   private myTeam: Team = 'blue';
   private myMap: MapId = 'frostbite';
+  private myMode: GameMode = 'escort';
   private myName = `OP-${Math.floor(100 + Math.random() * 899)}`;
   private myRoom = 'ALPHA-1';
+  private armoryWindowUntil = 0;
+  private armoryOpen = false;
+  // 半藏风暴弓蓄力状态
+  private bowCharging = false;
+  private bowCharge = 0; // 0..1
   private mats!: MaterialBank;
   private nightEnv!: THREE.Texture;
   private arcticEnv!: THREE.Texture;
@@ -202,6 +211,11 @@ class VanguardGame {
     opacity: 0.86,
     depthWrite: false,
   });
+  private arrowMeshes = new Map<string, { mesh: THREE.Group; targetPos: THREE.Vector3 }>();
+  private payloadMesh: THREE.Group | null = null;
+  private payloadTargetPos = new THREE.Vector3();
+  private payloadTargetYaw = 0;
+  private latestPayload: PayloadState | undefined;
   private explosionGeo = new THREE.SphereGeometry(0.6, 14, 14);
   private explosionLight!: THREE.PointLight;
   private explosionLightUntil = 0;
@@ -283,6 +297,19 @@ class VanguardGame {
     moMvpStats: document.getElementById('mo-mvp-stats')!,
     moTopList: document.getElementById('mo-top-list')!,
     moCountdown: document.getElementById('mo-countdown')!,
+    payloadHud: document.getElementById('payload-hud')!,
+    plStatus: document.getElementById('pl-status')!,
+    plSpeed: document.getElementById('pl-speed')!,
+    plFill: document.getElementById('pl-fill')!,
+    plOvertimeWrap: document.getElementById('pl-overtime-wrap')!,
+    plOtFill: document.getElementById('pl-ot-fill')!,
+    armoryHint: document.getElementById('armory-hint')!,
+    armoryTimer: document.getElementById('armory-timer')!,
+    armoryModal: document.getElementById('armory-modal')!,
+    armoryGrid: document.getElementById('armory-grid')!,
+    btnCloseArmory: document.getElementById('btn-close-armory')!,
+    bowChargeWrap: document.getElementById('bow-charge-wrap')!,
+    bowChargeFill: document.getElementById('bow-charge-fill')!,
     setSens: document.getElementById('set-sens') as HTMLInputElement,
     valSens: document.getElementById('val-sens')!,
     setVol: document.getElementById('set-vol') as HTMLInputElement,
@@ -361,6 +388,7 @@ class VanguardGame {
 
     this.mats = createMaterialBank();
     this.loadMap(this.myMap);
+    this.initPayloadVehicle();
 
     // 预创建常驻爆炸动态光源（初始强度为 0），避免爆炸时动态 add/remove PointLight 触发全场景 Shader 重编译卡顿！
     this.explosionLight = new THREE.PointLight(0xff7b29, 0, 24, 1.5);
@@ -432,6 +460,48 @@ class VanguardGame {
   }
 
   private initUI(): void {
+    // 模式选择（守望先锋护送推车 vs 热点争夺）
+    const syncModeButtons = () => {
+      document.querySelectorAll('.mode-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-mode') === this.myMode);
+      });
+    };
+    syncModeButtons();
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.myMode = (btn.getAttribute('data-mode') as GameMode) || 'escort';
+        syncModeButtons();
+      });
+    });
+
+    // 初始化 B 键复活军火库武器卡片
+    const weaponDescs: Record<WeaponId, string> = {
+      ak47: '7.62mm 高精木托步枪 · 爆头一枪秒杀',
+      m4a1: '5.56mm 战术卡宾 · 高清全息红点镜',
+      an94: '800 RPM 高频稳射 · 中远精准点射',
+      awm: '.338 重型拉栓狙 · Mil-Dot + Shift屏息',
+      vx9: '960 RPM 冲锋枪 · 滑铲近战贴脸利器',
+      p22: '半自动战术手枪 · 极速切枪补刀',
+      launcher: '狂鼠式弹跳榴弹炮 · 拐角反弹高爆',
+      bow: '半藏式风暴战弓 · 按住蓄力松开秒杀',
+    };
+    this.el.armoryGrid.innerHTML = WEAPON_ORDER.map((wId, idx) => {
+      const sp = WEAPONS[wId];
+      return `<button class="arm-item" data-weapon="${wId}">
+        <div class="arm-key">SLOT ${idx + 1}</div>
+        <div class="arm-name">${sp.shortName}</div>
+        <div class="arm-desc">${weaponDescs[wId]}</div>
+      </button>`;
+    }).join('');
+    this.el.armoryGrid.querySelectorAll('.arm-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const wId = btn.getAttribute('data-weapon') as WeaponId;
+        this.switchWeapon(wId);
+        this.closeArmory();
+      });
+    });
+    this.el.btnCloseArmory.addEventListener('click', () => this.closeArmory());
+
     // 地图选择（点击实时切换背后 3D 预览场景）
     const syncMapButtons = () => {
       document.querySelectorAll('.map-btn').forEach((b) => {
@@ -551,9 +621,11 @@ class VanguardGame {
   private initInputs(): void {
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.el.canvas;
-      if (!this.pointerLocked && this.deployed) {
+      if (!this.pointerLocked && this.deployed && !this.armoryOpen) {
         this.isFiring = false;
         this.isAds = false;
+        this.bowCharging = false;
+        this.bowCharge = 0;
         this.el.m4a1Optic.classList.remove('active');
         this.el.sniperScope.classList.remove('active');
         this.el.lobby.classList.remove('hidden');
@@ -566,6 +638,22 @@ class VanguardGame {
       if (e.code === 'Tab' && this.deployed) {
         e.preventDefault();
         this.el.scoreboard.classList.remove('hidden');
+      }
+      // B 键打开/关闭复活军火库选择武器
+      if (e.code === 'KeyB' && this.deployed && this.alive) {
+        e.preventDefault();
+        if (this.armoryOpen) {
+          this.closeArmory();
+        } else if (performance.now() < this.armoryWindowUntil) {
+          this.openArmory();
+        } else {
+          this.showKillBanner('复活后 15 秒内可按 [B] 打开军火库');
+        }
+        return;
+      }
+      if (e.code === 'Escape' && this.armoryOpen) {
+        this.closeArmory();
+        return;
       }
       if (!this.pointerLocked || !this.alive) return;
 
@@ -580,6 +668,7 @@ class VanguardGame {
       if (e.code === 'Digit5') this.switchWeapon('vx9');
       if (e.code === 'Digit6') this.switchWeapon('p22');
       if (e.code === 'Digit7') this.switchWeapon('launcher');
+      if (e.code === 'Digit8') this.switchWeapon('bow');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
       if (e.code === 'KeyG') this.triggerThrowGrenade('frag');
@@ -620,16 +709,37 @@ class VanguardGame {
       }
       if (!this.alive) return;
       if (e.button === 0) {
-        this.isFiring = true;
-        this.tryFire();
+        if (this.currentWeapon === 'bow') {
+          // 半藏风暴弓：按住左键拉弓蓄力瞄准！
+          if (!this.bowCharging) {
+            this.bowCharging = true;
+            this.bowCharge = 0;
+            this.sound.playBowDraw();
+          }
+        } else {
+          this.isFiring = true;
+          this.tryFire();
+        }
       } else if (e.button === 2) {
-        if (!this.isAds) this.sound.playAds(true);
-        this.isAds = true;
+        if (this.currentWeapon === 'bow') {
+          // 拉弓时按右键取消蓄力（半藏同款细节）
+          this.bowCharging = false;
+          this.bowCharge = 0;
+        } else {
+          if (!this.isAds) this.sound.playAds(true);
+          this.isAds = true;
+        }
       }
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.isFiring = false;
+      if (e.button === 0) {
+        this.isFiring = false;
+        // 半藏风暴弓：松开左键发射高速箭矢！
+        if (this.currentWeapon === 'bow' && this.bowCharging && this.alive && this.pointerLocked) {
+          this.releaseBowArrow();
+        }
+      }
       if (e.button === 2) {
         if (this.isAds) this.sound.playAds(false);
         this.isAds = false;
@@ -709,7 +819,90 @@ class VanguardGame {
       team: this.myTeam,
       room: this.myRoom,
       mapId: this.myMap,
+      mode: this.myMode,
       botsEnabled: this.el.toggleBots.checked,
+    });
+  }
+
+  private openArmory(): void {
+    this.armoryOpen = true;
+    this.isFiring = false;
+    this.isAds = false;
+    this.bowCharging = false;
+    this.bowCharge = 0;
+    this.el.armoryGrid.querySelectorAll('.arm-item').forEach((el) => {
+      el.classList.toggle('selected', el.getAttribute('data-weapon') === this.currentWeapon);
+    });
+    this.el.armoryModal.classList.remove('hidden');
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
+  private closeArmory(): void {
+    this.armoryOpen = false;
+    this.el.armoryModal.classList.add('hidden');
+    if (this.deployed && this.alive) {
+      this.requestPointerLock();
+    }
+  }
+
+  private initPayloadVehicle(): void {
+    const group = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x263242, roughness: 0.35, metalness: 0.78 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0x1e66c8, roughness: 0.4, metalness: 0.6 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff });
+    const orangeGlow = new THREE.MeshBasicMaterial({ color: 0xffa828 });
+
+    // 悬浮装甲运载车主体
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.35, 5.4), hullMat);
+    hull.position.y = 1.05;
+    hull.castShadow = true;
+    group.add(hull);
+
+    // 顶部能源舱与全息核心
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.1, 1.1, 16), accentMat);
+    core.position.set(0, 2.05, 0);
+    group.add(core);
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.1, 8, 24), glowMat);
+    coreRing.rotation.x = Math.PI / 2;
+    coreRing.position.set(0, 2.1, 0);
+    group.add(coreRing);
+
+    // 前置警示灯条与两侧悬浮推力器
+    const frontBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 0.18), orangeGlow);
+    frontBar.position.set(0, 1.25, -2.75);
+    group.add(frontBar);
+
+    // 地面 6.8m 护送范围光圈
+    const aura = new THREE.Mesh(
+      new THREE.RingGeometry(6.4, 6.8, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38e8ff, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+    );
+    aura.rotation.x = -Math.PI / 2;
+    aura.position.y = 0.08;
+    group.add(aura);
+
+    group.visible = false;
+    this.scene.add(group);
+    this.payloadMesh = group;
+  }
+
+  private releaseBowArrow(): void {
+    const charge = Math.max(0.12, this.bowCharge);
+    this.bowCharging = false;
+    this.bowCharge = 0;
+    this.sound.playBowRelease(charge);
+    this.recoilKickZ = 0.055;
+    this.pitch = Math.min(Math.PI * 0.47, this.pitch + 0.015 * charge);
+
+    const originVec = this.camera.position.clone();
+    const dirVec = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    this.sendWs({
+      type: 'shootArrow',
+      origin: { x: originVec.x, y: originVec.y, z: originVec.z },
+      dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
+      charge,
     });
   }
 
@@ -727,6 +920,7 @@ class VanguardGame {
 
     if (msg.type === 'welcome') {
       this.myId = msg.id;
+      this.myMode = msg.mode || this.myMode;
       if (msg.mapId && msg.mapId !== this.myMap) {
         this.loadMap(msg.mapId);
       }
@@ -736,26 +930,38 @@ class VanguardGame {
       this.alive = true;
       this.hp = 100;
       this.armor = 50;
+      this.armoryWindowUntil = performance.now() + 15000;
       this.updateVitalsHud();
       return;
     }
 
     if (msg.type === 'snapshot') {
+      this.myMode = msg.mode || this.myMode;
       if (msg.mapId && msg.mapId !== this.myMap) {
         this.loadMap(msg.mapId);
       }
       this.latestSnapshots = msg.players;
-      // 同步本地护甲恢复（站在 E 全息护盾旁自动回甲时实时刷新左下角 HUD）
+      // 同步本地护甲恢复与推车回血
       const me = msg.players.find((p) => p.id === this.myId);
-      if (me && me.alive && Math.abs(me.armor - this.armor) >= 0.5) {
+      if (me && me.alive && (Math.abs(me.armor - this.armor) >= 0.5 || Math.abs(me.hp - this.hp) >= 0.5)) {
         this.armor = me.armor;
+        this.hp = me.hp;
         this.updateVitalsHud();
       }
-      this.el.scoreBlue.textContent = String(msg.scoreBlue);
-      this.el.scoreRed.textContent = String(msg.scoreRed);
-      this.updateHardpointVisual(msg.hardpoint);
+      this.el.scoreBlue.textContent = this.myMode === 'escort' ? `${msg.scoreBlue}%` : String(msg.scoreBlue);
+      this.el.scoreRed.textContent = this.myMode === 'escort' ? `${msg.scoreRed}%` : String(msg.scoreRed);
+      if (this.myMode === 'escort' && msg.payload) {
+        this.hardpointVisual.group.visible = false;
+        this.updatePayloadVisual(msg.payload);
+      } else {
+        this.hardpointVisual.group.visible = true;
+        if (this.payloadMesh) this.payloadMesh.visible = false;
+        this.el.payloadHud.classList.add('hidden');
+        this.updateHardpointVisual(msg.hardpoint);
+      }
       this.syncRemoteEntities(msg.players);
       this.syncGrenades(msg.grenades || []);
+      this.syncArrows(msg.arrows || []);
       this.syncSmokes(msg.smokes || []);
       this.syncShields(msg.shields || []);
       this.renderScoreboard(msg.players);
@@ -895,6 +1101,7 @@ class VanguardGame {
       this.vel.set(0, 0, 0);
       this.yaw = msg.yaw;
       this.pitch = 0;
+      this.armoryWindowUntil = performance.now() + 15000;
       for (const wId of WEAPON_ORDER) {
         this.ammoMag[wId] = WEAPONS[wId].magSize;
         this.ammoReserve[wId] = WEAPONS[wId].reserveMax;
@@ -918,6 +1125,72 @@ class VanguardGame {
         setTimeout(() => {
           this.el.scanOverlay.style.opacity = '0';
         }, 450);
+      }
+    }
+  }
+
+  private updatePayloadVisual(pl: PayloadState): void {
+    this.latestPayload = pl;
+    this.lastHardpointPos.set(pl.x, pl.y, pl.z);
+    if (this.payloadMesh) {
+      this.payloadMesh.visible = true;
+      this.payloadTargetPos.set(pl.x, pl.y, pl.z);
+      this.payloadTargetYaw = pl.yaw;
+    }
+    this.el.payloadHud.classList.remove('hidden');
+    this.el.plFill.style.width = `${Math.round(pl.progress * 100)}%`;
+
+    const mins = Math.floor(pl.timeLeft / 60);
+    const secs = String(pl.timeLeft % 60).padStart(2, '0');
+    this.el.hpStatus.textContent = pl.overtime ? 'OVERTIME · 加时赛!' : 'ESCORT · 护送运载目标';
+    this.el.hpTimer.textContent = pl.overtime ? 'OT' : `${mins}:${secs}`;
+
+    this.el.plStatus.classList.toggle('contested', pl.contested);
+    if (pl.contested) {
+      this.el.plStatus.textContent = 'CONTESTED · 争夺中（停滞）';
+    } else if (pl.rollingBack) {
+      this.el.plStatus.textContent = 'ROLLBACK · 无人护送正在倒退';
+    } else if (pl.attackers > 0) {
+      this.el.plStatus.textContent = `PUSHING · 护送推进中 (${Math.round(pl.progress * 100)}%)`;
+    } else {
+      this.el.plStatus.textContent = `ESCORT · 目标待护送 (${Math.round(pl.progress * 100)}%)`;
+    }
+
+    const arrows = pl.attackers >= 3 ? '»»» 3 MAX' : pl.attackers === 2 ? '»» 2人' : pl.attackers === 1 ? '» 1人' : '0人';
+    this.el.plSpeed.textContent = arrows;
+
+    this.el.plOvertimeWrap.classList.toggle('hidden', !pl.overtime);
+    if (pl.overtime) {
+      this.el.plOtFill.style.width = `${Math.round(pl.overtimeBar * 100)}%`;
+    }
+  }
+
+  private syncArrows(list: ArrowSnapshot[]): void {
+    const active = new Set<string>();
+    for (const a of list) {
+      active.add(a.id);
+      let ent = this.arrowMeshes.get(a.id);
+      if (!ent) {
+        const grp = new THREE.Group();
+        const shaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.015, 0.015, 0.85, 6),
+          new THREE.MeshBasicMaterial({ color: a.team === 'blue' ? 0x38e8ff : 0xff5b73 })
+        );
+        shaft.rotation.x = Math.PI / 2;
+        grp.add(shaft);
+        grp.position.set(a.x, a.y, a.z);
+        this.scene.add(grp);
+        ent = { mesh: grp, targetPos: new THREE.Vector3(a.x, a.y, a.z) };
+        this.arrowMeshes.set(a.id, ent);
+      } else {
+        ent.targetPos.set(a.x, a.y, a.z);
+      }
+      ent.mesh.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
+    }
+    for (const [id, ent] of this.arrowMeshes.entries()) {
+      if (!active.has(id)) {
+        this.scene.remove(ent.mesh);
+        this.arrowMeshes.delete(id);
       }
     }
   }
@@ -995,6 +1268,8 @@ class VanguardGame {
   private switchWeapon(wId: WeaponId): void {
     if (this.currentWeapon === wId) return;
     this.reloadingUntil = 0;
+    this.bowCharging = false;
+    this.bowCharge = 0;
     this.el.reloadWrap.classList.add('hidden');
     const prev = this.viewModels[this.currentWeapon];
     if (prev) prev.root.visible = false;
@@ -1695,9 +1970,36 @@ class VanguardGame {
     );
     this.camera.rotation.set(this.pitch + sniperSwayPitch, this.yaw + sniperSwayYaw, this.cameraRoll, 'YXZ');
 
-    // ADS FOV 平滑缩放与狙击镜/红点镜显示
+    // 半藏风暴弓蓄力进度更新（按住左键 0.72 秒拉满 100%）
+    if (this.currentWeapon === 'bow' && this.bowCharging) {
+      this.bowCharge = Math.min(1, this.bowCharge + dt / 0.72);
+    } else if (this.currentWeapon !== 'bow') {
+      this.bowCharging = false;
+      this.bowCharge = 0;
+    }
+    const showBowHud = this.currentWeapon === 'bow';
+    this.el.bowChargeWrap.classList.toggle('hidden', !showBowHud);
+    if (showBowHud) {
+      this.el.bowChargeFill.style.width = `${Math.round(this.bowCharge * 100)}%`;
+    }
+
+    // 复活 15 秒内 B 键军火库提示
+    const armoryRem = Math.ceil((this.armoryWindowUntil - now) / 1000);
+    if (armoryRem > 0 && !this.armoryOpen) {
+      this.el.armoryHint.classList.remove('hidden');
+      this.el.armoryTimer.textContent = String(armoryRem);
+    } else {
+      this.el.armoryHint.classList.add('hidden');
+    }
+
+    // ADS FOV 平滑缩放与狙击镜/红点镜显示（半藏拉弓时自动聚焦拉近视野！）
     const spec = WEAPONS[this.currentWeapon];
-    const targetAds = this.isAds && this.reloadingUntil === 0 ? 1 : 0;
+    const targetAds =
+      this.currentWeapon === 'bow'
+        ? this.bowCharge
+        : this.isAds && this.reloadingUntil === 0
+        ? 1
+        : 0;
     this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, targetAds, Math.min(1, dt * spec.adsSpeed));
     const targetFov = THREE.MathUtils.lerp(isSprinting ? 82 : 76, spec.adsFov, this.adsBlend);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
@@ -1762,6 +2064,18 @@ class VanguardGame {
       if (vm.boltNode && vm.boltRestX !== undefined) {
         const boltTravel = Math.min(0.075, this.recoilKickZ * 1.15);
         vm.boltNode.position.x = vm.boltRestX - boltTravel;
+      }
+
+      // 半藏风暴弓：箭矢随蓄力向后拉满 + 能量弓弦后拉张力动画！
+      if (this.currentWeapon === 'bow' && vm.arrowNode) {
+        const pull = this.bowCharge * 0.22;
+        vm.arrowNode.position.z = -0.32 + pull;
+        if (vm.bowStringTop && vm.bowStringBot) {
+          vm.bowStringTop.position.z = -0.22 + pull * 0.5;
+          vm.bowStringTop.rotation.x = pull * 1.4;
+          vm.bowStringBot.position.z = -0.22 + pull * 0.5;
+          vm.bowStringBot.rotation.x = -pull * 1.4;
+        }
       }
     }
 
@@ -1862,6 +2176,18 @@ class VanguardGame {
           2
         );
       }
+    }
+
+    // 平滑移动 3D 悬浮运载车与 3D 飞行箭矢
+    if (this.payloadMesh && this.payloadMesh.visible) {
+      this.payloadMesh.position.lerp(this.payloadTargetPos, Math.min(1, dt * 8));
+      let dyaw = this.payloadTargetYaw - this.payloadMesh.rotation.y;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      this.payloadMesh.rotation.y += dyaw * Math.min(1, dt * 6);
+    }
+    for (const ent of this.arrowMeshes.values()) {
+      ent.mesh.position.lerp(ent.targetPos, Math.min(1, dt * 26));
     }
 
     // 烟雾膨胀翻滚动画 + 检测玩家是否身处烟雾内部

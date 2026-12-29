@@ -987,6 +987,269 @@ body,
   background: rgba(56, 232, 255, 0.07);
 }
 
+.mode-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.mode-btn {
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #eaf2ff;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+}
+
+.mode-btn .m-tag {
+  display: block;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  opacity: 0.6;
+  margin-bottom: 2px;
+}
+
+.mode-btn .m-name {
+  display: block;
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.mode-btn .m-sub {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.mode-btn.escort.active {
+  background: rgba(255, 168, 40, 0.22);
+  border-color: #ffa828;
+  box-shadow: inset 0 0 18px rgba(255, 168, 40, 0.2);
+}
+
+.mode-btn.hardpoint.active {
+  background: rgba(56, 232, 255, 0.18);
+  border-color: #38e8ff;
+  box-shadow: inset 0 0 18px rgba(56, 232, 255, 0.18);
+}
+
+/* 推车模式顶部进度条 */
+#payload-hud {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 390px;
+  padding: 8px 14px;
+  background: rgba(8, 13, 24, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 168, 40, 0.4);
+}
+
+.pl-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
+
+.pl-status { color: #ffd479; letter-spacing: 0.08em; }
+.pl-status.contested { color: #ff475e; }
+.pl-speed { color: #54d2ff; }
+
+.pl-track {
+  position: relative;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.pl-cp {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.7);
+  z-index: 2;
+}
+
+#pl-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #28a9ff, #ffa828);
+  transition: width 0.1s linear;
+}
+
+#pl-overtime-wrap {
+  margin-top: 6px;
+  text-align: center;
+}
+
+.pl-ot-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #ff6b2b;
+  margin-bottom: 3px;
+}
+
+.pl-ot-track {
+  height: 5px;
+  background: rgba(255, 59, 48, 0.25);
+}
+
+#pl-ot-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ff3b30, #ffbe3b);
+}
+
+/* 复活 B 键军火库提示 */
+#armory-hint {
+  position: absolute;
+  top: 156px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 16px;
+  background: rgba(10, 18, 32, 0.86);
+  border: 1px solid rgba(56, 232, 255, 0.5);
+  font-size: 12px;
+  font-weight: 700;
+  color: #a9e9ff;
+}
+
+/* 半藏弓蓄力准星条 */
+#bow-charge-wrap {
+  position: absolute;
+  top: 54%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 84px;
+  text-align: center;
+}
+
+.bow-ticks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.bow-ticks span {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(56, 232, 255, 0.85);
+}
+
+.bow-bar-track {
+  height: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(56, 232, 255, 0.45);
+}
+
+#bow-charge-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38e8ff, #ffffff);
+}
+
+/* B 键复活军火库弹窗 */
+#armory-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 10, 18, 0.72);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 42;
+}
+
+.armory-card {
+  width: min(760px, 92vw);
+  padding: 24px 28px;
+  background: rgba(10, 16, 28, 0.94);
+  border: 1px solid rgba(56, 232, 255, 0.4);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8);
+}
+
+.armory-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.armory-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #38e8ff;
+}
+
+.armory-title {
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.armory-close {
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #eaf2ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.armory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.arm-item {
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #eaf2ff;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.arm-item:hover,
+.arm-item.selected {
+  background: rgba(56, 232, 255, 0.18);
+  border-color: #38e8ff;
+  transform: translateY(-2px);
+}
+
+.arm-key {
+  font-size: 10px;
+  font-weight: 800;
+  color: #38e8ff;
+}
+
+.arm-name {
+  font-size: 15px;
+  font-weight: 900;
+  margin: 4px 0 3px;
+}
+
+.arm-desc {
+  font-size: 10px;
+  opacity: 0.72;
+  line-height: 1.35;
+}
+
 .map-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

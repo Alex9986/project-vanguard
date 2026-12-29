@@ -91,6 +91,34 @@
           </div>
         </div>
 
+        <!-- 守望先锋护送推车顶部进度条 -->
+        <div id="payload-hud" class="hidden">
+          <div class="pl-meta">
+            <span id="pl-status" class="pl-status">ESCORT · 护送运载目标</span>
+            <span id="pl-speed" class="pl-speed">0 人推车</span>
+          </div>
+          <div class="pl-track">
+            <div class="pl-cp" style="left:33%"></div>
+            <div class="pl-cp" style="left:66%"></div>
+            <div id="pl-fill"></div>
+          </div>
+          <div id="pl-overtime-wrap" class="hidden">
+            <div class="pl-ot-label">OVERTIME · 加时赛</div>
+            <div class="pl-ot-track"><div id="pl-ot-fill"></div></div>
+          </div>
+        </div>
+
+        <!-- 复活 B 键军火库提示 -->
+        <div id="armory-hint" class="hidden">
+          按 <b>[B]</b> 打开军火库选择武器 · <span id="armory-timer">15</span>s
+        </div>
+
+        <!-- 半藏风暴弓蓄力进度条 -->
+        <div id="bow-charge-wrap" class="hidden">
+          <div class="bow-ticks"><span></span><span></span><span></span></div>
+          <div class="bow-bar-track"><div id="bow-charge-fill"></div></div>
+        </div>
+
         <!-- 中心准星、受击方向弧与命中反馈 -->
         <div id="crosshair">
           <span class="ch-line ch-top"></span>
@@ -184,6 +212,7 @@
             <div class="w-slot" data-slot="4"><span>5</span> VX-9</div>
             <div class="w-slot" data-slot="5"><span>6</span> P-22</div>
             <div class="w-slot" data-slot="6"><span>7</span> M32-R</div>
+            <div class="w-slot" data-slot="7"><span>8</span> BOW</div>
           </div>
           <div class="ammo-panel">
             <div class="weapon-title" id="weapon-name">AK-47 KALASHNIKOV</div>
@@ -197,7 +226,21 @@
 
         <!-- 底部操作提示 -->
         <div class="hud-hint">
-          WASD 移动 · SPACE 跳 · SHIFT+C 铲 · G 手雷 · F 闪光 · X 烟雾 · E 护盾 · Q 侦察 · 右键 开镜 · R 换弹
+          WASD 移动 · SPACE 跳 · B 复活选枪 · G 手雷 · F 闪光 · X 烟雾 · E 护盾 · Q 侦察 · 1-8 切枪
+        </div>
+      </div>
+
+      <!-- B 键复活军火库武器选择菜单 -->
+      <div id="armory-modal" class="hidden">
+        <div class="armory-card">
+          <div class="armory-header">
+            <div>
+              <div class="armory-tag">RESPAWN ARMORY // 战术军火库</div>
+              <div class="armory-title">选择你的主战武器</div>
+            </div>
+            <button id="btn-close-armory" class="armory-close">关闭 [B / ESC]</button>
+          </div>
+          <div class="armory-grid" id="armory-grid"></div>
         </div>
       </div>
 
@@ -272,6 +315,19 @@
                 <label>联机房间号</label>
                 <input id="input-room" type="text" maxlength="16" value="ALPHA-1" />
               </div>
+            </div>
+
+            <div class="mode-picker">
+              <button class="mode-btn escort active" data-mode="escort">
+                <span class="m-tag">OVERWATCH STYLE</span>
+                <span class="m-name">护送推车 · ESCORT</span>
+                <span class="m-sub">蓝方护送运载车 / 红方拦截 · 含检查点与加时</span>
+              </button>
+              <button class="mode-btn hardpoint" data-mode="hardpoint">
+                <span class="m-tag">CLASSIC ARENA</span>
+                <span class="m-name">热点争夺 · HARDPOINT</span>
+                <span class="m-sub">4 处动态轮换据点 · 先达 250 分获胜</span>
+              </button>
             </div>
 
             <div class="map-picker">

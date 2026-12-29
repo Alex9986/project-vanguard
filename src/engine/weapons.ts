@@ -13,6 +13,9 @@ export interface WeaponViewModel {
   boltNode?: THREE.Object3D;
   boltRestX?: number;
   drumNode?: THREE.Object3D;
+  arrowNode?: THREE.Object3D;
+  bowStringTop?: THREE.Object3D;
+  bowStringBot?: THREE.Object3D;
 }
 
 const gltfLoader = new GLTFLoader();
@@ -194,6 +197,46 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
         console.warn(`Failed to load ${modelUrl}:`, err);
       }
     );
+  } else if (weaponId === 'bow') {
+    // ===== STORM BOW 半藏式科幻复合战弓（倾斜持弓 + 发光能量弦 + 可蓄力后拉的发光箭矢） =====
+    const bowRig = new THREE.Group();
+    // 半藏经典微斜持弓角（左侧握弓、右手拉弦）
+    bowRig.rotation.z = 0.32;
+    root.add(bowRig);
+
+    // 弓把（Riser）
+    addPart(bowRig, new THREE.BoxGeometry(0.028, 0.24, 0.048), bodyMat, 0, 0, -0.34);
+    // 上下弧形碳纤维弓臂（Limbs）+ 青蓝发光龙纹灯带
+    addPart(bowRig, new THREE.BoxGeometry(0.022, 0.24, 0.032), gripMat, 0, 0.21, -0.29, -0.35);
+    addPart(bowRig, new THREE.BoxGeometry(0.022, 0.24, 0.032), gripMat, 0, -0.21, -0.29, 0.35);
+    addPart(bowRig, new THREE.BoxGeometry(0.026, 0.16, 0.014), glowMat, 0, 0.2, -0.31, -0.35);
+    addPart(bowRig, new THREE.BoxGeometry(0.026, 0.16, 0.014), glowMat, 0, -0.2, -0.31, 0.35);
+    // 弓臂末端滑轮（Cams）
+    addPart(bowRig, new THREE.CylinderGeometry(0.028, 0.028, 0.016, 12), trimMat, 0, 0.33, -0.23, 0, 0, Math.PI / 2);
+    addPart(bowRig, new THREE.CylinderGeometry(0.028, 0.028, 0.016, 12), trimMat, 0, -0.33, -0.23, 0, 0, Math.PI / 2);
+    // 发光能量弓弦（上下两段，蓄力时拉成折线）
+    const stringMat = new THREE.MeshBasicMaterial({ color: 0x6ef7ff });
+    vm.bowStringTop = addPart(bowRig, new THREE.CylinderGeometry(0.0025, 0.0025, 0.33, 6), stringMat, 0, 0.165, -0.22);
+    vm.bowStringBot = addPart(bowRig, new THREE.CylinderGeometry(0.0025, 0.0025, 0.33, 6), stringMat, 0, -0.165, -0.22);
+
+    // 碳纤维箭矢 + 发光青蓝龙魂箭头（蓄力时沿 +Z 真实向后拉动！）
+    const arrowGroup = new THREE.Group();
+    arrowGroup.position.set(0.02, 0.01, -0.32);
+    addPart(arrowGroup, new THREE.CylinderGeometry(0.0045, 0.0045, 0.56, 8), trimMat, 0, 0, 0, Math.PI / 2);
+    addPart(arrowGroup, new THREE.ConeGeometry(0.013, 0.055, 4), glowMat, 0, 0, -0.3, -Math.PI / 2);
+    // 发光箭羽
+    addPart(arrowGroup, new THREE.BoxGeometry(0.028, 0.003, 0.065), glowMat, 0, 0, 0.24);
+    addPart(arrowGroup, new THREE.BoxGeometry(0.003, 0.028, 0.065), glowMat, 0, 0, 0.24);
+    bowRig.add(arrowGroup);
+    vm.arrowNode = arrowGroup;
+
+    // 左手持弓护腕
+    addPart(bowRig, new THREE.BoxGeometry(0.068, 0.058, 0.22), sleeveMat, -0.04, -0.08, -0.22, 0.18, -0.2, 0);
+
+    muzzleZ = -0.62;
+    muzzleY = 0.01;
+    hipPos = new THREE.Vector3(0.22, -0.18, -0.38);
+    adsPos = new THREE.Vector3(0.08, -0.12, -0.34);
   } else if (weaponId === 'launcher') {
     // ===== M32-R 狂鼠式转轮榴弹发射器（大口径炮管 + 6孔旋转转轮弹鼓 + 废土警戒涂装） =====
     const drumGroup = new THREE.Group();

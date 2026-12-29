@@ -46,6 +46,7 @@ export interface MapDefinition {
   halfSize: number;
   boxes: MapBox[];
   hardpoints: HardpointDef[];
+  payloadPath: Vec3[];
   spawns: Record<Team, Array<{ pos: Vec3; yaw: number }>>;
 }
 
@@ -322,6 +323,14 @@ export const MAPS: Record<MapId, MapDefinition> = {
     halfSize: 84,
     boxes: FROSTBITE_BOXES,
     hardpoints: FROSTBITE_HARDPOINTS,
+    payloadPath: [
+      { x: 0, y: 0, z: 62 },
+      { x: -24, y: 0, z: 42 },
+      { x: -28, y: 0, z: 16 },
+      { x: -28, y: 0, z: -18 },
+      { x: 0, y: 0, z: -38 },
+      { x: 0, y: 0, z: -64 },
+    ],
     spawns: FROSTBITE_SPAWNS,
   },
   neoncity: {
@@ -332,6 +341,14 @@ export const MAPS: Record<MapId, MapDefinition> = {
     halfSize: 88,
     boxes: NEON_BOXES,
     hardpoints: NEON_HARDPOINTS,
+    payloadPath: [
+      { x: 0, y: 0, z: 64 },
+      { x: 26, y: 0, z: 42 },
+      { x: 34, y: 0, z: 10 },
+      { x: 34, y: 0, z: -18 },
+      { x: 0, y: 0, z: -42 },
+      { x: 0, y: 0, z: -66 },
+    ],
     spawns: NEON_SPAWNS,
   },
   orbital: {
@@ -342,9 +359,45 @@ export const MAPS: Record<MapId, MapDefinition> = {
     halfSize: 40,
     boxes: ORBITAL_BOXES,
     hardpoints: ORBITAL_HARDPOINTS,
+    payloadPath: [
+      { x: 0, y: 0, z: 28 },
+      { x: -12, y: 0, z: 18 },
+      { x: -12, y: 0, z: 0 },
+      { x: -12, y: 0, z: -18 },
+      { x: 0, y: 0, z: -28 },
+    ],
     spawns: ORBITAL_SPAWNS,
   },
 };
+
+export function samplePayloadPath(path: Vec3[], progress: number): { x: number; y: number; z: number; yaw: number } {
+  const t = Math.max(0, Math.min(1, progress));
+  const segLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const l = Math.hypot(path[i + 1].x - path[i].x, path[i + 1].z - path[i].z);
+    segLens.push(l);
+    total += l;
+  }
+  let target = t * total;
+  for (let i = 0; i < segLens.length; i++) {
+    const l = segLens[i] || 1;
+    if (target <= l || i === segLens.length - 1) {
+      const f = Math.max(0, Math.min(1, target / l));
+      const a = path[i];
+      const b = path[i + 1];
+      return {
+        x: a.x + (b.x - a.x) * f,
+        y: a.y + (b.y - a.y) * f,
+        z: a.z + (b.z - a.z) * f,
+        yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z)),
+      };
+    }
+    target -= l;
+  }
+  const last = path[path.length - 1];
+  return { x: last.x, y: last.y, z: last.z, yaw: 0 };
+}
 
 export function getMapDef(mapId: MapId = 'frostbite'): MapDefinition {
   return MAPS[mapId] || MAPS.frostbite;

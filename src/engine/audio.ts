@@ -905,6 +905,65 @@ export class SoundEngine {
     hiss.stop(now + 1.7);
   }
 
+  /** 半藏拉弓绷紧弦音 */
+  public playBowDraw(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.55);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.68);
+  }
+
+  /** 半藏松弦破风射箭音（随蓄力程度增强穿透力） */
+  public playBowRelease(charge: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const c = Math.max(0.2, Math.min(1, charge));
+
+    // 1. 弓弦震颤回弹（Twang）
+    const twang = this.ctx.createOscillator();
+    const tg = this.ctx.createGain();
+    twang.type = 'triangle';
+    twang.frequency.setValueAtTime(280 + c * 220, now);
+    twang.frequency.exponentialRampToValueAtTime(75, now + 0.14);
+    tg.gain.setValueAtTime(0.45 * c, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    twang.connect(tg);
+    this.routeSpatial(tg, 0, 0.25, 0);
+    twang.start(now);
+    twang.stop(now + 0.18);
+
+    // 2. 箭矢高速破风呼啸（Whoosh）
+    const whoosh = this.ctx.createBufferSource();
+    whoosh.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400 + c * 1800, now);
+    bp.frequency.exponentialRampToValueAtTime(480, now + 0.22);
+    bp.Q.value = 1.8;
+    const wg = this.ctx.createGain();
+    wg.gain.setValueAtTime(0.55 * c, now);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    whoosh.connect(bp);
+    bp.connect(wg);
+    this.routeSpatial(wg, 0, 0.22, 0);
+    whoosh.start(now, Math.random() * 0.4);
+    whoosh.stop(now + 0.26);
+  }
+
   /** 狙击屏息吸气音 */
   public playHoldBreath(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
