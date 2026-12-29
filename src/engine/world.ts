@@ -84,10 +84,10 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   const root = new THREE.Group();
   scene.add(root);
 
-  // 1. 天空与大气雾效
+  // 1. 天空与大气雾效（柔和护眼对比度，绝不泛白晃眼）
   if (theme === 'arctic') {
-    scene.background = new THREE.Color(0x8cb8de);
-    scene.fog = new THREE.FogExp2(0xc6dcf0, 0.0044);
+    scene.background = new THREE.Color(0x55718c);
+    scene.fog = new THREE.FogExp2(0x6e8ba6, 0.0046);
   } else if (theme === 'cyber') {
     scene.background = new THREE.Color(0x0b0718);
     scene.fog = new THREE.FogExp2(0x130b26, 0.0052);
@@ -99,18 +99,18 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
   // 2. 主光源与软阴影
   const hemi =
     theme === 'arctic'
-      ? new THREE.HemisphereLight(0xe4f3ff, 0x8aa3bc, 1.38)
+      ? new THREE.HemisphereLight(0xaac7e0, 0x4c5f73, 0.82)
       : theme === 'cyber'
-      ? new THREE.HemisphereLight(0x6c8cff, 0x2a1438, 1.15)
-      : new THREE.HemisphereLight(0x9bc8f5, 0x2d3646, 1.25);
+      ? new THREE.HemisphereLight(0x5872cc, 0x22102e, 0.95)
+      : new THREE.HemisphereLight(0x9bc8f5, 0x2d3646, 1.15);
   root.add(hemi);
 
   const dirLight =
     theme === 'arctic'
-      ? new THREE.DirectionalLight(0xf6fbff, 2.6)
+      ? new THREE.DirectionalLight(0xdce9f5, 1.48)
       : theme === 'cyber'
-      ? new THREE.DirectionalLight(0xaad4ff, 1.95)
-      : new THREE.DirectionalLight(0xe6f2ff, 2.45);
+      ? new THREE.DirectionalLight(0x94c2f5, 1.65)
+      : new THREE.DirectionalLight(0xe6f2ff, 2.2);
   dirLight.position.set(36, 56, 26);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(2048, 2048);
@@ -169,7 +169,7 @@ export function buildArenaScene(scene: THREE.Scene, mats: MaterialBank, mapId: M
     addWarm(0, 3.0, 0, 18);
 
     // 远景连绵极地雪山冰川山峰
-    const peakMat = new THREE.MeshStandardMaterial({ color: 0xb9cfe3, roughness: 0.85, metalness: 0.05 });
+    const peakMat = new THREE.MeshStandardMaterial({ color: 0x6f879e, roughness: 0.9, metalness: 0.04 });
     const peaks = [
       [-130, 38, -125, 54, 76],
       [-40, 46, -145, 66, 92],

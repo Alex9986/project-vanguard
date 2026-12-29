@@ -815,6 +815,28 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
+  /** 狙击屏息吸气音 */
+  public playHoldBreath(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuffer;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(650, now);
+    f.frequency.exponentialRampToValueAtTime(1100, now + 0.25);
+    f.Q.value = 1.6;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    n.connect(f);
+    f.connect(g);
+    g.connect(this.masterGain);
+    n.start(now, Math.random() * 0.4);
+    n.stop(now + 0.36);
+  }
+
   /** 连杀热血升调和弦 */
   public playMultiKill(streak: number): void {
     if (!this.ctx || !this.masterGain) return;

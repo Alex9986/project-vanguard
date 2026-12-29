@@ -47,14 +47,14 @@ body,
   z-index: 11;
 }
 
-/* K-88 电磁狙击镜 */
+/* AWM 专业 Mil-Dot 军用狙击镜 */
 #sniper-scope {
   position: fixed;
   inset: 0;
   pointer-events: none;
   display: none;
   z-index: 12;
-  background: radial-gradient(circle, transparent 28%, rgba(3, 7, 14, 0.96) 44%);
+  background: radial-gradient(circle, transparent 31%, rgba(3, 6, 10, 0.98) 38%);
 }
 
 #sniper-scope.active {
@@ -65,42 +65,138 @@ body,
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 56vh;
-  height: 56vh;
+  width: 66vh;
+  height: 66vh;
   transform: translate(-50%, -50%);
-  border: 2px solid rgba(155, 125, 255, 0.65);
+  border: 3px solid rgba(18, 24, 30, 0.95);
   border-radius: 50%;
-  box-shadow: 0 0 24px rgba(155, 125, 255, 0.25);
+  box-shadow:
+    inset 0 0 28px rgba(0, 0, 0, 0.72),
+    0 0 0 100vmax rgba(3, 6, 10, 0.94);
+  overflow: hidden;
 }
 
-.scope-h {
+.scope-h-thin {
   position: absolute;
   top: 50%;
-  left: 22%;
-  right: 22%;
+  left: 0;
+  right: 0;
   height: 1px;
-  background: rgba(155, 125, 255, 0.55);
+  background: rgba(15, 22, 28, 0.85);
 }
 
-.scope-v {
+.scope-v-thin {
   position: absolute;
   left: 50%;
-  top: 22%;
-  bottom: 22%;
+  top: 0;
+  bottom: 0;
   width: 1px;
-  background: rgba(155, 125, 255, 0.55);
+  background: rgba(15, 22, 28, 0.85);
+}
+
+.scope-post-l {
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 0;
+  width: 22%;
+  height: 4px;
+  background: #0b0f14;
+}
+
+.scope-post-r {
+  position: absolute;
+  top: calc(50% - 2px);
+  right: 0;
+  width: 22%;
+  height: 4px;
+  background: #0b0f14;
+}
+
+.scope-post-b {
+  position: absolute;
+  left: calc(50% - 2px);
+  bottom: 0;
+  width: 4px;
+  height: 22%;
+  background: #0b0f14;
+}
+
+.mildot {
+  position: absolute;
+  background: #0b0f14;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.mildot.md-h {
+  top: 50%;
+  width: 5px;
+  height: 5px;
+}
+
+.mildot.md-v {
+  left: 50%;
+  width: 5px;
+  height: 5px;
 }
 
 .scope-dot {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: #b794ff;
-  box-shadow: 0 0 10px #b794ff;
+  background: #ff2a3c;
+  box-shadow: 0 0 8px #ff2a3c;
+}
+
+.scope-range-tag {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: rgba(120, 235, 255, 0.78);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.breath-hud {
+  position: absolute;
+  bottom: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 150px;
+  text-align: center;
+}
+
+.breath-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(234, 242, 255, 0.85);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  margin-bottom: 4px;
+}
+
+.breath-label.holding {
+  color: #38e8ff;
+}
+
+.breath-track {
+  height: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+#breath-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #38e8ff, #6ef7c8);
 }
 
 /* M4A1 高清全息红点瞄准镜（镜内完全清晰锐利，零模糊） */

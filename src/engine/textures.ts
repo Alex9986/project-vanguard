@@ -270,44 +270,44 @@ export function createMaterialBank(): MaterialBank {
     metalness: 0.45,
   });
 
-  // 10. 极地科考要塞专属 PBR 材质（积雪地面、极地钢构墙、冰岩、晶莹冰块）
+  // 10. 极地科考要塞专属 PBR 材质（低饱和阴天雪地，不晃眼且高对比度）
   const [snC, snCtx] = makeCanvas(512, 512);
-  snCtx.fillStyle = '#d6e3f0';
+  snCtx.fillStyle = '#8fa4b8';
   snCtx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 8000; i++) {
-    const v = 205 + Math.floor(Math.random() * 42);
-    snCtx.fillStyle = `rgb(${v},${v + 5},${Math.min(255, v + 12)})`;
+    const v = 128 + Math.floor(Math.random() * 34);
+    snCtx.fillStyle = `rgb(${v},${v + 12},${v + 24})`;
     snCtx.fillRect(Math.random() * 512, Math.random() * 512, 4, 3);
   }
-  snCtx.strokeStyle = 'rgba(130, 160, 190, 0.25)';
+  snCtx.strokeStyle = 'rgba(72, 96, 120, 0.34)';
   snCtx.lineWidth = 3;
   snCtx.strokeRect(4, 4, 504, 504);
   const snow_floor = new THREE.MeshStandardMaterial({
     map: finalizeTex(snC, 28, 28, true),
     bumpMap: finalizeTex(snC, 28, 28, false),
     bumpScale: 0.05,
-    roughness: 0.72,
-    metalness: 0.06,
+    roughness: 0.86,
+    metalness: 0.04,
   });
 
   const [awC, awCtx] = makeCanvas(512, 512);
-  awCtx.fillStyle = '#c2cedb';
+  awCtx.fillStyle = '#758596';
   awCtx.fillRect(0, 0, 512, 512);
-  awCtx.strokeStyle = '#6f8094';
+  awCtx.strokeStyle = '#4a5766';
   awCtx.lineWidth = 6;
   awCtx.strokeRect(4, 4, 504, 248);
   awCtx.strokeRect(4, 260, 504, 248);
-  awCtx.fillStyle = '#e85d22'; // 极地醒目橙红警戒条
+  awCtx.fillStyle = '#d9531e';
   awCtx.fillRect(16, 430, 480, 22);
-  awCtx.fillStyle = '#2b3847';
+  awCtx.fillStyle = '#1f2933';
   awCtx.font = 'bold 28px monospace';
   awCtx.fillText('FROSTBITE // SEC-09', 36, 92);
   const arctic_wall = new THREE.MeshStandardMaterial({
     map: finalizeTex(awC, 2, 1, true),
     bumpMap: finalizeTex(awC, 2, 1, false),
     bumpScale: 0.04,
-    roughness: 0.52,
-    metalness: 0.35,
+    roughness: 0.64,
+    metalness: 0.3,
   });
 
   const [srC, srCtx] = makeCanvas(512, 512);
@@ -461,16 +461,16 @@ export function createArcticEnvironment(renderer: THREE.WebGLRenderer): THREE.Te
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x8db9e0);
+  envScene.background = new THREE.Color(0x4c6882);
   const sun = new THREE.Mesh(
     new THREE.SphereGeometry(5, 16, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(5.5, 5.8, 6.2) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.7, 3.0) })
   );
   sun.position.set(16, 20, 14);
   envScene.add(sun);
   const snowBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(50, 50),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.6, 1.8), side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.65, 0.78), side: THREE.DoubleSide })
   );
   snowBounce.position.set(0, -10, 0);
   snowBounce.rotation.x = -Math.PI / 2;

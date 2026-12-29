@@ -121,6 +121,9 @@ class VanguardGame {
   private jumpBufferUntil = 0;
   private landingDip = 0;
   private screenShake = 0;
+  private breathStamina = 1.0; // 0..1 狙击屏息肺活量
+  private holdingBreath = false;
+  private swayPhase = 0;
   private killStreak = 0;
   private lastKillAt = 0;
   private lastHardpointPos = new THREE.Vector3(0, 0, 0);
@@ -214,6 +217,8 @@ class VanguardGame {
     damageVignette: document.getElementById('damage-vignette')!,
     scanOverlay: document.getElementById('scan-overlay')!,
     sniperScope: document.getElementById('sniper-scope')!,
+    breathLabel: document.getElementById('breath-label')!,
+    breathFill: document.getElementById('breath-fill')!,
     m4a1Optic: document.getElementById('m4a1-optic')!,
     reloadWrap: document.getElementById('reload-bar-wrap')!,
     reloadFill: document.getElementById('reload-fill')!,
@@ -325,14 +330,14 @@ class VanguardGame {
       this.viewModels[wId] = vm;
     }
 
-    // 电影级后处理：UnrealBloomPass（仅高亮区域泛光）
+    // 电影级后处理：UnrealBloomPass（高阈值 1.05，仅霓虹/准星/枪口焰发光，雪地绝不泛白刺眼）
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.42, // strength
-      0.35, // radius
-      0.82 // threshold (only emissive / bright accents bloom)
+      0.34, // strength
+      0.32, // radius
+      1.05 // threshold
     );
     this.composer.addPass(bloomPass);
 
@@ -641,7 +646,7 @@ class VanguardGame {
     const envTex = def.theme === 'arctic' ? this.arcticEnv : def.theme === 'cyber' ? this.cyberEnv : this.nightEnv;
     this.scene.environment = envTex;
     this.weaponScene.environment = envTex;
-    this.renderer.toneMappingExposure = def.theme === 'arctic' ? 0.94 : def.theme === 'cyber' ? 1.32 : 1.42;
+    this.renderer.toneMappingExposure = def.theme === 'arctic' ? 0.88 : def.theme === 'cyber' ? 1.12 : 1.25;
 
     this.arenaHandle = buildArenaScene(this.scene, this.mats, mapId);
     this.hardpointVisual = this.arenaHandle.hardpoint;
@@ -1474,14 +1479,42 @@ class VanguardGame {
     this.screenShake = Math.max(0, this.screenShake - dt * 0.9);
     const shakeX = (Math.random() - 0.5) * this.screenShake;
     const shakeY = (Math.random() - 0.5) * this.screenShake;
+
+    // AWM 狙击镜呼吸自然晃动 + 按住 Shift 屏息稳镜
+    const useSniperScope = this.currentWeapon === 'awm' && this.adsBlend > 0.52;
+    const wantBreath = useSniperScope && this.keys.has('ShiftLeft') && this.breathStamina > 0.05;
+    if (wantBreath) {
+      if (!this.holdingBreath) {
+        this.holdingBreath = true;
+        this.sound.playHoldBreath();
+      }
+      this.breathStamina = Math.max(0, this.breathStamina - dt * 0.25); // 4 秒满屏息
+      if (this.breathStamina <= 0.01) this.holdingBreath = false;
+    } else {
+      this.holdingBreath = false;
+      this.breathStamina = Math.min(1, this.breathStamina + dt * 0.22);
+    }
+
+    let sniperSwayYaw = 0;
+    let sniperSwayPitch = 0;
+    if (useSniperScope) {
+      this.swayPhase += dt;
+      const swayAmp = this.holdingBreath ? 0.0001 : 0.0034;
+      sniperSwayYaw = Math.sin(this.swayPhase * 1.45) * swayAmp;
+      sniperSwayPitch = Math.cos(this.swayPhase * 2.15) * swayAmp * 0.8;
+      this.el.breathFill.style.width = `${Math.round(this.breathStamina * 100)}%`;
+      this.el.breathLabel.textContent = this.holdingBreath ? 'STABILIZED · 已屏息稳镜' : 'HOLD SHIFT · 屏息稳镜';
+      this.el.breathLabel.classList.toggle('holding', this.holdingBreath);
+    }
+
     this.camera.position.set(
       this.pos.x + shakeX,
       this.pos.y + eyeY + bobOffset - this.landingDip + shakeY,
       this.pos.z
     );
-    this.camera.rotation.set(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
+    this.camera.rotation.set(this.pitch + sniperSwayPitch, this.yaw + sniperSwayYaw, this.cameraRoll, 'YXZ');
 
-    // ADS FOV 平滑缩放与狙击镜显示
+    // ADS FOV 平滑缩放与狙击镜/红点镜显示
     const spec = WEAPONS[this.currentWeapon];
     const targetAds = this.isAds && this.reloadingUntil === 0 ? 1 : 0;
     this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, targetAds, Math.min(1, dt * spec.adsSpeed));
@@ -1491,7 +1524,6 @@ class VanguardGame {
       this.camera.updateProjectionMatrix();
     }
 
-    const useSniperScope = this.currentWeapon === 'awm' && this.adsBlend > 0.72;
     const useM4Optic = this.currentWeapon === 'm4a1' && this.adsBlend > 0.62;
     this.el.sniperScope.classList.toggle('active', useSniperScope);
     this.el.m4a1Optic.classList.toggle('active', useM4Optic);
