@@ -54,6 +54,8 @@ interface ExplosionFx {
 interface GrenadeEntity {
   mesh: THREE.Mesh;
   targetPos: THREE.Vector3;
+  kind: GrenadeType;
+  lastTrailAt: number;
 }
 
 interface ShieldEntity {
@@ -81,8 +83,8 @@ class VanguardGame {
 
   private viewModels: Partial<Record<WeaponId, WeaponViewModel>> = {};
   private currentWeapon: WeaponId = 'ak47';
-  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, an94: 30, awm: 5, vx9: 36, p22: 15 };
-  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, an94: 150, awm: 35, vx9: 180, p22: 90 };
+  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, an94: 30, awm: 5, vx9: 36, p22: 15, launcher: 5 };
+  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, an94: 150, awm: 35, vx9: 180, p22: 90, launcher: 35 };
 
   // Local player state
   private myId = '';
@@ -181,6 +183,13 @@ class VanguardGame {
       emissiveIntensity: 2.0,
       roughness: 0.4,
       metalness: 0.5,
+    }),
+    launcher: new THREE.MeshStandardMaterial({
+      color: 0xff6b1a,
+      emissive: 0xff5500,
+      emissiveIntensity: 2.8,
+      roughness: 0.25,
+      metalness: 0.4,
     }),
   };
   private smokeGroups = new Map<string, { group: THREE.Group; snap: SmokeCloudSnapshot; createdAt: number }>();
@@ -570,6 +579,7 @@ class VanguardGame {
       if (e.code === 'Digit4') this.switchWeapon('awm');
       if (e.code === 'Digit5') this.switchWeapon('vx9');
       if (e.code === 'Digit6') this.switchWeapon('p22');
+      if (e.code === 'Digit7') this.switchWeapon('launcher');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
       if (e.code === 'KeyG') this.triggerThrowGrenade('frag');
@@ -804,8 +814,10 @@ class VanguardGame {
       const rightZ = -Math.sin(this.yaw);
       const pan = dist > 0.5 ? (dx * rightX + dz * rightZ) / dist : 0;
       this.sound.playShot(msg.weapon, dist, pan);
-      this.spawnTracer(msg.origin, msg.hitPoint, WEAPONS[msg.weapon].tracerColor);
-      this.spawnSparks(msg.hitPoint, msg.hitPlayer ? 0xff3b58 : 0xffcc66, 6);
+      if (msg.weapon !== 'launcher') {
+        this.spawnTracer(msg.origin, msg.hitPoint, WEAPONS[msg.weapon].tracerColor);
+        this.spawnSparks(msg.hitPoint, msg.hitPlayer ? 0xff3b58 : 0xffcc66, 6);
+      }
       return;
     }
 
@@ -1135,6 +1147,25 @@ class VanguardGame {
     dirVec.z += (Math.random() - 0.5) * spread;
     dirVec.normalize();
 
+    // 狂鼠式榴弹发射器：旋转 6 孔转轮弹鼓并向服务端发射实体 3D 弹跳榴弹！
+    if (this.currentWeapon === 'launcher') {
+      const vm = this.viewModels.launcher;
+      if (vm?.drumNode) {
+        vm.drumNode.rotation.z += Math.PI / 3;
+      }
+      this.sendWs({
+        type: 'shoot',
+        origin: { x: originVec.x, y: originVec.y, z: originVec.z },
+        dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
+        weapon: 'launcher',
+        hitPoint: { x: originVec.x, y: originVec.y, z: originVec.z },
+      });
+      if (this.ammoMag[this.currentWeapon] === 0) {
+        this.startReload();
+      }
+      return;
+    }
+
     const mapHit = raycastMap(originVec, dirVec, spec.range, this.myMap);
     let bestDist = mapHit.dist;
     let finalPoint: Vec3 = mapHit.point;
@@ -1317,9 +1348,10 @@ class VanguardGame {
       let ent = this.grenadeEntities.get(g.id);
       if (!ent) {
         const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMats[g.kind] || this.grenadeMats.frag);
+        if (g.kind === 'launcher') mesh.scale.setScalar(1.38);
         mesh.position.set(g.x, g.y, g.z);
         this.scene.add(mesh);
-        ent = { mesh, targetPos: new THREE.Vector3(g.x, g.y, g.z) };
+        ent = { mesh, targetPos: new THREE.Vector3(g.x, g.y, g.z), kind: g.kind, lastTrailAt: 0 };
         this.grenadeEntities.set(g.id, ent);
       } else {
         ent.targetPos.set(g.x, g.y, g.z);
@@ -1820,11 +1852,19 @@ class VanguardGame {
       }
     }
 
-    // 平滑插值手雷飞行轨迹与旋转
+    // 平滑插值手雷飞行轨迹与旋转（狂鼠榴弹自带亮橙火焰火星拖尾！）
     for (const ent of this.grenadeEntities.values()) {
       ent.mesh.position.lerp(ent.targetPos, Math.min(1, dt * 22));
-      ent.mesh.rotation.x += dt * 10;
-      ent.mesh.rotation.z += dt * 8;
+      ent.mesh.rotation.x += dt * 12;
+      ent.mesh.rotation.z += dt * 9;
+      if (ent.kind === 'launcher' && now - ent.lastTrailAt > 36) {
+        ent.lastTrailAt = now;
+        this.spawnSparks(
+          { x: ent.mesh.position.x, y: ent.mesh.position.y, z: ent.mesh.position.z },
+          0xff7a1a,
+          2
+        );
+      }
     }
 
     // 烟雾膨胀翻滚动画 + 检测玩家是否身处烟雾内部

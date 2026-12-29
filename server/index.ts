@@ -421,41 +421,67 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
   const gravity = 20;
   for (let i = room.grenades.length - 1; i >= 0; i--) {
     const g = room.grenades[i];
+    const isLauncher = g.kind === 'launcher';
+    const bounceXZ = isLauncher ? 0.68 : 0.45;
+    const bounceY = isLauncher ? 0.62 : 0.42;
+
     g.vy -= gravity * dt;
 
     const nx = g.x + g.vx * dt;
     const nz = g.z + g.vz * dt;
     if (isGrenadeBlocked3D(nx, g.y, g.z, room.mapId)) {
-      g.vx = -g.vx * 0.45;
+      g.vx = -g.vx * bounceXZ;
     } else {
       g.x = nx;
     }
     if (isGrenadeBlocked3D(g.x, g.y, nz, room.mapId)) {
-      g.vz = -g.vz * 0.45;
+      g.vz = -g.vz * bounceXZ;
     } else {
       g.z = nz;
     }
 
     const ny = g.y + g.vy * dt;
-    if (ny < 0.16) {
-      g.y = 0.16;
-      g.vy = Math.abs(g.vy) > 1.8 ? -g.vy * 0.42 : 0;
-      g.vx *= 0.72;
-      g.vz *= 0.72;
+    if (ny < 0.18) {
+      g.y = 0.18;
+      g.vy = Math.abs(g.vy) > 1.8 ? -g.vy * bounceY : 0;
+      g.vx *= isLauncher ? 0.86 : 0.72;
+      g.vz *= isLauncher ? 0.86 : 0.72;
     } else if (isGrenadeBlocked3D(g.x, ny, g.z, room.mapId)) {
-      g.vy = -g.vy * 0.35;
-      g.vx *= 0.75;
-      g.vz *= 0.75;
+      g.vy = -g.vy * 0.45;
+      g.vx *= 0.8;
+      g.vz *= 0.8;
     } else {
       g.y = ny;
     }
 
-    if (now >= g.explodeAt) {
+    // 狂鼠式榴弹直击判定：碰到敌方干员或敌方能量盾瞬间引爆！
+    let directImpact = false;
+    if (isLauncher) {
+      for (const p of room.players.values()) {
+        if (!p.alive || p.team === g.team) continue;
+        const d = Math.hypot(p.x - g.x, p.y + 1.0 - g.y, p.z - g.z);
+        if (d < 1.15) {
+          directImpact = true;
+          break;
+        }
+      }
+      if (!directImpact) {
+        for (const s of room.shields) {
+          if (s.team === g.team || s.hp <= 0) continue;
+          const d = Math.hypot(s.x - g.x, s.z - g.z);
+          if (d < 2.2 && g.y >= s.y && g.y <= s.y + 2.5) {
+            directImpact = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (directImpact || now >= g.explodeAt) {
       const pos: Vec3 = { x: g.x, y: g.y, z: g.z };
 
       if (g.kind === 'flash') {
         broadcast(room, { type: 'flashbang', pos });
-        // 闪光弹真实致盲范围内 AI（3.2 秒内无法瞄准开火）
         for (const p of room.players.values()) {
           if (!p.isBot || !p.alive) continue;
           const dist = Math.hypot(p.x - g.x, p.y + 1.4 - g.y, p.z - g.z);
@@ -474,7 +500,7 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
           expiresAt: now + 13000,
         });
       } else {
-        const radius = 8.5;
+        const radius = isLauncher ? 5.8 : 8.5;
         broadcast(room, { type: 'explosion', pos, radius });
 
         const owner = room.players.get(g.ownerId);
@@ -484,13 +510,26 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
             if (p.team === owner.team && p.id !== owner.id) continue;
             const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
             if (dist <= radius) {
-              // 如果玩家和爆炸点之间有己方能量盾，阻挡 80% 爆炸伤害！
               const blockedByShield = findBlockingShield(pos, { x: p.x, y: p.y + 1.0, z: p.z }, owner.team, room.shields);
               const falloff = 1 - dist / radius;
-              const rawGrenadeDmg = Math.round(35 + falloff * 110);
-              let dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
-              if (blockedByShield) dmg = Math.round(dmg * 0.2);
-              applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
+              const rawDmg = isLauncher
+                ? dist < 1.35
+                  ? 110
+                  : Math.round(30 + falloff * 72)
+                : Math.round(35 + falloff * 110);
+              let dmg = owner.isBot ? Math.round(rawDmg * 0.45) : rawDmg;
+              // 狂鼠风格：自己炸自己只受 35% 自伤（支持炸脚跳！）
+              if (isLauncher && p.id === owner.id) dmg = Math.round(dmg * 0.35);
+              if (blockedByShield && p.id !== owner.id) dmg = Math.round(dmg * 0.2);
+              applyDamage(
+                room,
+                owner,
+                p,
+                isLauncher ? 'launcher' : 'frag',
+                false,
+                dmg,
+                { x: p.x, y: p.y + 1.1, z: p.z }
+              );
             }
           }
         }
@@ -500,7 +539,7 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
           if (sh.team === g.team) continue;
           const dist = Math.hypot(sh.x - g.x, sh.z - g.z);
           if (dist <= radius) {
-            sh.hp -= 160;
+            sh.hp -= isLauncher ? 130 : 160;
             if (sh.hp <= 0) room.shields.splice(s, 1);
           }
         }
@@ -1271,6 +1310,37 @@ wss.on('connection', (ws) => {
       const minInterval = (60000 / spec.rpm) * 0.78;
       if (now - player.lastShotAt < minInterval) return;
       player.lastShotAt = now;
+
+      // 狂鼠式榴弹发射器：发射高速高弹性 3D 抛物线榴弹！
+      if (msg.weapon === 'launcher') {
+        const speed = 25.5;
+        currentRoom.grenades.push({
+          id: `ln_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          ownerId: player.id,
+          team: player.team,
+          kind: 'launcher',
+          x: msg.origin.x + msg.dir.x * 0.45,
+          y: msg.origin.y + msg.dir.y * 0.45,
+          z: msg.origin.z + msg.dir.z * 0.45,
+          vx: msg.dir.x * speed,
+          vy: msg.dir.y * speed + 3.4,
+          vz: msg.dir.z * speed,
+          explodeAt: now + 1250,
+        });
+        broadcast(
+          currentRoom,
+          {
+            type: 'shotFx',
+            shooterId: player.id,
+            weapon: 'launcher',
+            origin: msg.origin,
+            hitPoint: msg.origin,
+            hitPlayer: false,
+          },
+          player.id
+        );
+        return;
+      }
 
       let confirmedHitPlayer = false;
       if (msg.hitShieldId) {

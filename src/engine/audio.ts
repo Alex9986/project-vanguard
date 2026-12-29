@@ -193,6 +193,37 @@ export class SoundEngine {
       this.routeSpatial(shotBus, pan, weapon === 'awm' ? 0.72 : 0.42, distance);
     }
 
+    // 狂鼠式榴弹发射器专属“咚噗 (Thump)”气动发射炮声！
+    if (weapon === 'launcher') {
+      const thump = this.ctx.createOscillator();
+      const tg = this.ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(210 * jitter, now);
+      thump.frequency.exponentialRampToValueAtTime(42, now + 0.19);
+      tg.gain.setValueAtTime(0.95, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      thump.connect(tg);
+      tg.connect(shotBus);
+      thump.start(now);
+      thump.stop(now + 0.24);
+
+      const pop = this.ctx.createBufferSource();
+      pop.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, now);
+      bp.Q.value = 1.4;
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.65, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      pop.connect(bp);
+      bp.connect(pg);
+      pg.connect(shotBus);
+      pop.start(now, Math.random() * 0.4);
+      pop.stop(now + 0.16);
+      return;
+    }
+
     // --- 第 1 层：超低频胸腔冲击 (Sub-Bass Kick) ---
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();

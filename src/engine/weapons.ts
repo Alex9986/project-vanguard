@@ -12,6 +12,7 @@ export interface WeaponViewModel {
   adsPos: THREE.Vector3;
   boltNode?: THREE.Object3D;
   boltRestX?: number;
+  drumNode?: THREE.Object3D;
 }
 
 const gltfLoader = new GLTFLoader();
@@ -193,6 +194,44 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
         console.warn(`Failed to load ${modelUrl}:`, err);
       }
     );
+  } else if (weaponId === 'launcher') {
+    // ===== M32-R 狂鼠式转轮榴弹发射器（大口径炮管 + 6孔旋转转轮弹鼓 + 废土警戒涂装） =====
+    const drumGroup = new THREE.Group();
+    drumGroup.position.set(0, 0.01, -0.18);
+    // 转轮弹鼓中心轴 + 6 发橙色发光榴弹腔室
+    addPart(drumGroup, new THREE.CylinderGeometry(0.068, 0.068, 0.14, 16), bodyMat, 0, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      addPart(
+        drumGroup,
+        new THREE.CylinderGeometry(0.017, 0.017, 0.15, 10),
+        glowMat,
+        Math.cos(ang) * 0.042,
+        Math.sin(ang) * 0.042,
+        0,
+        Math.PI / 2
+      );
+    }
+    root.add(drumGroup);
+    vm.drumNode = drumGroup;
+
+    // 粗短大口径榴弹炮管 + 黄黑警戒炮口箍
+    addPart(root, new THREE.CylinderGeometry(0.036, 0.038, 0.34, 16), bodyMat, 0, 0.032, -0.44, Math.PI / 2);
+    addPart(root, new THREE.CylinderGeometry(0.044, 0.044, 0.055, 16), mats.hazard, 0, 0.032, -0.58, Math.PI / 2);
+    // 顶部框架桥 + 仰角测距标尺框
+    addPart(root, new THREE.BoxGeometry(0.042, 0.022, 0.44), trimMat, 0, 0.095, -0.24);
+    addPart(root, new THREE.BoxGeometry(0.05, 0.04, 0.01), glowMat, 0, 0.122, -0.32);
+    // 后机匣与厚重握把
+    addPart(root, new THREE.BoxGeometry(0.072, 0.09, 0.16), bodyMat, 0, 0.01, 0.0);
+    addPart(root, new THREE.BoxGeometry(0.048, 0.14, 0.068), gripMat, 0, -0.09, 0.04, -0.24);
+    // 左侧前握把与战术衣袖
+    addPart(root, new THREE.BoxGeometry(0.042, 0.11, 0.048), gripMat, 0, -0.065, -0.42);
+    addPart(root, new THREE.BoxGeometry(0.075, 0.065, 0.24), sleeveMat, -0.09, -0.09, -0.26, 0.2, -0.35, 0.2);
+
+    muzzleZ = -0.64;
+    muzzleY = 0.032;
+    hipPos = new THREE.Vector3(0.24, -0.23, -0.44);
+    adsPos = new THREE.Vector3(0, -0.14, -0.32);
   } else if (weaponId === 'vx9') {
     addPart(root, new THREE.BoxGeometry(0.062, 0.092, 0.34), bodyMat, 0, 0, -0.1);
     addPart(root, new THREE.BoxGeometry(0.05, 0.05, 0.16), gripMat, 0, -0.01, -0.32);

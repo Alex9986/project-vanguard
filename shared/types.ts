@@ -2,7 +2,7 @@ export type Team = 'blue' | 'red';
 
 export type MapId = 'frostbite' | 'neoncity' | 'orbital';
 
-export type WeaponId = 'ak47' | 'm4a1' | 'an94' | 'awm' | 'vx9' | 'p22';
+export type WeaponId = 'ak47' | 'm4a1' | 'an94' | 'awm' | 'vx9' | 'p22' | 'launcher';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -174,9 +174,33 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     tracerColor: 0xffd166,
     accentColor: '#ffd166',
   },
+  launcher: {
+    id: 'launcher',
+    slot: 6,
+    name: 'M32-R FRAG LAUNCHER',
+    shortName: 'M32-R',
+    category: 'rifle',
+    damage: 105,
+    headshotMult: 1.0,
+    rpm: 95,
+    magSize: 5,
+    reserveMax: 35,
+    reloadTime: 1.55,
+    automatic: true,
+    spreadHip: 0.01,
+    spreadAds: 0.005,
+    recoilPitch: 0.052,
+    recoilYaw: 0.006,
+    recoilKickZ: 0.11,
+    adsFov: 64,
+    adsSpeed: 12,
+    range: 90,
+    tracerColor: 0xff6b1a,
+    accentColor: '#ff6b1a',
+  },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm', 'vx9', 'p22'];
+export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm', 'vx9', 'p22', 'launcher'];
 
 export interface Vec3 {
   x: number;
@@ -219,7 +243,7 @@ export interface HardpointState {
   timeLeft: number;
 }
 
-export type GrenadeType = 'frag' | 'flash' | 'smoke';
+export type GrenadeType = 'frag' | 'flash' | 'smoke' | 'launcher';
 
 export interface GrenadeSnapshot {
   id: string;
