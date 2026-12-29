@@ -1008,7 +1008,7 @@ class VanguardGame {
   private startReload(): void {
     const spec = WEAPONS[this.currentWeapon];
     if (this.reloadingUntil > performance.now()) return;
-    if (this.ammoMag[this.currentWeapon] >= spec.magSize || this.ammoReserve[this.currentWeapon] <= 0) return;
+    if (this.ammoMag[this.currentWeapon] >= spec.magSize) return;
 
     this.reloadingUntil = performance.now() + spec.reloadTime * 1000;
     this.sound.playReload(spec.reloadTime);
@@ -1528,7 +1528,7 @@ class VanguardGame {
     const spec = WEAPONS[this.currentWeapon];
     this.el.weaponName.textContent = spec.name;
     this.el.ammoMag.textContent = String(this.ammoMag[this.currentWeapon]);
-    this.el.ammoReserve.textContent = String(this.ammoReserve[this.currentWeapon]);
+    this.el.ammoReserve.textContent = '∞';
     this.el.weaponSlots.querySelectorAll('.w-slot').forEach((el) => {
       const slot = Number(el.getAttribute('data-slot'));
       el.classList.toggle('active', slot === spec.slot);
@@ -1561,10 +1561,7 @@ class VanguardGame {
       const rem = this.reloadingUntil - now;
       if (rem <= 0) {
         this.reloadingUntil = 0;
-        const need = spec.magSize - this.ammoMag[this.currentWeapon];
-        const take = Math.min(need, this.ammoReserve[this.currentWeapon]);
-        this.ammoMag[this.currentWeapon] += take;
-        this.ammoReserve[this.currentWeapon] -= take;
+        this.ammoMag[this.currentWeapon] = spec.magSize;
         this.el.reloadWrap.classList.add('hidden');
         this.updateWeaponHud();
       } else {
