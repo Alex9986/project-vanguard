@@ -10,10 +10,12 @@ export type BoxMaterialKind =
   | 'hazard'
   | 'core_pillar'
   | 'floor_deck'
-  | 'sandstone'
-  | 'sand_plaster'
-  | 'wood_crate'
-  | 'wood_door';
+  | 'snow_rock'
+  | 'arctic_wall'
+  | 'ice_block'
+  | 'cyber_wall'
+  | 'neon_pink'
+  | 'neon_cyan';
 
 export interface MapBox {
   id: string;
@@ -40,15 +42,200 @@ export interface MapDefinition {
   id: MapId;
   name: string;
   subtitle: string;
-  theme: 'night' | 'desert';
+  theme: 'night' | 'arctic' | 'cyber';
   halfSize: number;
   boxes: MapBox[];
   hardpoints: HardpointDef[];
   spawns: Record<Team, Array<{ pos: Vec3; yaw: number }>>;
 }
 
-export const MAP_HALF_SIZE = 40; // fallback
+export const MAP_HALF_SIZE = 40;
 
+// ============================================================================
+// 地图 1: FROSTBITE BASE · 极地科考要塞 (168m × 168m, halfSize = 84)
+// 特色：冰雪白天、中央巨型雷达高台(y=4.2)与地底供暖隧道、西侧60m室内机库、东侧85m冰脊狙击线
+// ============================================================================
+const FROSTBITE_HARDPOINTS: HardpointDef[] = [
+  { name: 'ALPHA · 中央雷达穹顶', x: 0, y: 4.2, z: 0, radius: 8.0 },
+  { name: 'BRAVO · 西侧极地机库', x: -50, y: 0, z: 0, radius: 7.5 },
+  { name: 'CHARLIE · 东侧冰脊哨塔', x: 50, y: 0, z: 0, radius: 7.5 },
+  { name: 'DELTA · 地下供暖枢纽', x: 0, y: 0, z: 0, radius: 6.5 },
+];
+
+const FROSTBITE_SPAWNS: Record<Team, Array<{ pos: Vec3; yaw: number }>> = {
+  blue: [
+    { pos: { x: -16, y: 0, z: 70 }, yaw: 0 },
+    { pos: { x: 0, y: 0, z: 72 }, yaw: 0 },
+    { pos: { x: 16, y: 0, z: 70 }, yaw: 0 },
+    { pos: { x: -34, y: 0, z: 66 }, yaw: 0.25 },
+    { pos: { x: 34, y: 0, z: 66 }, yaw: -0.25 },
+  ],
+  red: [
+    { pos: { x: -16, y: 0, z: -70 }, yaw: Math.PI },
+    { pos: { x: 0, y: 0, z: -72 }, yaw: Math.PI },
+    { pos: { x: 16, y: 0, z: -70 }, yaw: Math.PI },
+    { pos: { x: -34, y: 0, z: -66 }, yaw: Math.PI - 0.25 },
+    { pos: { x: 34, y: 0, z: -66 }, yaw: Math.PI + 0.25 },
+  ],
+};
+
+const FROSTBITE_BOXES: MapBox[] = [
+  // 外围极地防风墙 (168m × 168m)
+  { id: 'fb_bnd_n', x: 0, y: 8, z: -84.5, w: 170, h: 16, d: 1.4, mat: 'arctic_wall' },
+  { id: 'fb_bnd_s', x: 0, y: 8, z: 84.5, w: 170, h: 16, d: 1.4, mat: 'arctic_wall' },
+  { id: 'fb_bnd_w', x: -84.5, y: 8, z: 0, w: 1.4, h: 16, d: 170, mat: 'arctic_wall' },
+  { id: 'fb_bnd_e', x: 84.5, y: 8, z: 0, w: 1.4, h: 16, d: 170, mat: 'arctic_wall' },
+
+  // ===== 中央：雷达高台 (y=4.2) + 四面宽斜坡 + 下方地底穿行通道 =====
+  { id: 'fb_mid_deck', x: 0, y: 3.9, z: 0, w: 28, h: 0.6, d: 28, mat: 'floor_deck' },
+  // 四个承重巨柱（留出东西与南北十字穿行通道）
+  { id: 'fb_mid_p1', x: -12, y: 1.9, z: -12, w: 3.6, h: 3.8, d: 3.6, mat: 'metal_dark' },
+  { id: 'fb_mid_p2', x: 12, y: 1.9, z: -12, w: 3.6, h: 3.8, d: 3.6, mat: 'metal_dark' },
+  { id: 'fb_mid_p3', x: -12, y: 1.9, z: 12, w: 3.6, h: 3.8, d: 3.6, mat: 'metal_dark' },
+  { id: 'fb_mid_p4', x: 12, y: 1.9, z: 12, w: 3.6, h: 3.8, d: 3.6, mat: 'metal_dark' },
+  // 雷达塔核心柱与顶部护栏
+  { id: 'fb_radar_core', x: 0, y: 8.8, z: 0, w: 4.6, h: 9.2, d: 4.6, mat: 'core_pillar', emissive: 0x38d9ff },
+  { id: 'fb_mid_rail_n', x: 0, y: 4.8, z: -13.6, w: 12, h: 1.2, d: 0.6, mat: 'glass_tactical' },
+  { id: 'fb_mid_rail_s', x: 0, y: 4.8, z: 13.6, w: 12, h: 1.2, d: 0.6, mat: 'glass_tactical' },
+  { id: 'fb_mid_cov_w', x: -8.5, y: 4.9, z: 0, w: 1.4, h: 1.4, d: 5.5, mat: 'crate_orange' },
+  { id: 'fb_mid_cov_e', x: 8.5, y: 4.9, z: 0, w: 1.4, h: 1.4, d: 5.5, mat: 'crate_orange' },
+  // 南北东西 4 条宽斜坡冲上中央雷达平台
+  { id: 'fb_ramp_n', x: 0, y: 2.1, z: -22, w: 8, h: 4.2, d: 16, mat: 'metal_dark', rampDir: '+z' },
+  { id: 'fb_ramp_s', x: 0, y: 2.1, z: 22, w: 8, h: 4.2, d: 16, mat: 'metal_dark', rampDir: '-z' },
+  { id: 'fb_ramp_w', x: -22, y: 2.1, z: 0, w: 16, h: 4.2, d: 8, mat: 'metal_dark', rampDir: '+x' },
+  { id: 'fb_ramp_e', x: 22, y: 2.1, z: 0, w: 16, h: 4.2, d: 8, mat: 'metal_dark', rampDir: '-x' },
+
+  // ===== 西线：60m 超长极地室内机库 (ICE HANGAR) =====
+  { id: 'fb_hangar_roof', x: -52, y: 9.2, z: 0, w: 32, h: 0.8, d: 64, mat: 'metal_dark' },
+  { id: 'fb_hangar_wall_w', x: -68, y: 4.6, z: 0, w: 1.6, h: 9.2, d: 64, mat: 'arctic_wall' },
+  { id: 'fb_hangar_wall_en', x: -36, y: 4.6, z: -21, w: 1.6, h: 9.2, d: 22, mat: 'arctic_wall' },
+  { id: 'fb_hangar_wall_es', x: -36, y: 4.6, z: 21, w: 1.6, h: 9.2, d: 22, mat: 'arctic_wall' },
+  // 机库内部醒目橙/蓝极地科研货柜阵列
+  { id: 'fb_h_c1', x: -54, y: 1.6, z: -16, w: 4.2, h: 3.2, d: 10, mat: 'crate_orange' },
+  { id: 'fb_h_c2', x: -46, y: 1.6, z: 16, w: 4.2, h: 3.2, d: 10, mat: 'crate_blue' },
+  { id: 'fb_h_c3', x: -58, y: 1.6, z: 4, w: 4.2, h: 3.2, d: 10, mat: 'crate_orange' },
+  { id: 'fb_h_cov1', x: -45, y: 0.75, z: -4, w: 1.6, h: 1.5, d: 6.0, mat: 'hazard' },
+  { id: 'fb_h_cov2', x: -52, y: 0.75, z: -28, w: 6.5, h: 1.5, d: 1.6, mat: 'metal_panel' },
+  { id: 'fb_h_cov3', x: -52, y: 0.75, z: 28, w: 6.5, h: 1.5, d: 1.6, mat: 'metal_panel' },
+
+  // ===== 东线：85m 冰脊狙击大道与双哨塔高台 (GLACIER RIDGE) =====
+  // 东侧天然巨型冰岩掩体群
+  { id: 'fb_ice_1', x: 42, y: 2.2, z: -24, w: 8, h: 4.4, d: 7, mat: 'ice_block' },
+  { id: 'fb_ice_2', x: 64, y: 2.8, z: -12, w: 10, h: 5.6, d: 9, mat: 'snow_rock' },
+  { id: 'fb_ice_3', x: 42, y: 2.2, z: 24, w: 8, h: 4.4, d: 7, mat: 'ice_block' },
+  { id: 'fb_ice_4', x: 64, y: 2.8, z: 12, w: 10, h: 5.6, d: 9, mat: 'snow_rock' },
+  { id: 'fb_ice_mid', x: 52, y: 1.4, z: 0, w: 6.5, h: 2.8, d: 6.5, mat: 'ice_block' },
+  // 东侧狙击哨塔高台 (y=4.4) 与斜坡
+  { id: 'fb_tower_e', x: 70, y: 2.2, z: 0, w: 12, h: 4.4, d: 14, mat: 'arctic_wall' },
+  { id: 'fb_tower_ramp_n', x: 70, y: 2.2, z: -13, w: 6, h: 4.4, d: 12, mat: 'metal_dark', rampDir: '+z' },
+  { id: 'fb_tower_ramp_s', x: 70, y: 2.2, z: 13, w: 6, h: 4.4, d: 12, mat: 'metal_dark', rampDir: '-z' },
+  { id: 'fb_tower_rail', x: 64.4, y: 5.0, z: 0, w: 0.7, h: 1.2, d: 10, mat: 'glass_tactical' },
+
+  // ===== 南北双方基地防堵门掩体群与中场过渡掩体 =====
+  { id: 'fb_s_wall_mid', x: 0, y: 2.2, z: 54, w: 18, h: 4.4, d: 2.0, mat: 'arctic_wall' },
+  { id: 'fb_s_box_w', x: -24, y: 1.5, z: 48, w: 6, h: 3.0, d: 3.5, mat: 'crate_blue' },
+  { id: 'fb_s_box_e', x: 24, y: 1.5, z: 48, w: 6, h: 3.0, d: 3.5, mat: 'crate_orange' },
+  { id: 'fb_s_midcov', x: -16, y: 0.75, z: 34, w: 6, h: 1.5, d: 1.4, mat: 'hazard' },
+  { id: 'fb_s_midcov2', x: 16, y: 0.75, z: 34, w: 6, h: 1.5, d: 1.4, mat: 'hazard' },
+
+  { id: 'fb_n_wall_mid', x: 0, y: 2.2, z: -54, w: 18, h: 4.4, d: 2.0, mat: 'arctic_wall' },
+  { id: 'fb_n_box_w', x: -24, y: 1.5, z: -48, w: 6, h: 3.0, d: 3.5, mat: 'crate_orange' },
+  { id: 'fb_n_box_e', x: 24, y: 1.5, z: -48, w: 6, h: 3.0, d: 3.5, mat: 'crate_blue' },
+  { id: 'fb_n_midcov', x: -16, y: 0.75, z: -34, w: 6, h: 1.5, d: 1.4, mat: 'hazard' },
+  { id: 'fb_n_midcov2', x: 16, y: 0.75, z: -34, w: 6, h: 1.5, d: 1.4, mat: 'hazard' },
+];
+
+// ============================================================================
+// 地图 2: NEON SKYLINE · 霓虹赛博天台 (176m × 176m, halfSize = 88)
+// 特色：赛博雨夜摩天大楼顶层、南北双层超长空中天桥(y=4.8)、西侧霓虹商业街、东侧航空停机坪大道
+// ============================================================================
+const NEON_HARDPOINTS: HardpointDef[] = [
+  { name: 'ALPHA · 全息纪念广场', x: 0, y: 0, z: 0, radius: 8.5 },
+  { name: 'BRAVO · 西侧霓虹商业街', x: -54, y: 0, z: 0, radius: 7.5 },
+  { name: 'CHARLIE · 东侧高空停机坪', x: 54, y: 0, z: 0, radius: 8.5 },
+  { name: 'DELTA · 北侧空中天桥', x: 0, y: 4.8, z: -26, radius: 6.5 },
+];
+
+const NEON_SPAWNS: Record<Team, Array<{ pos: Vec3; yaw: number }>> = {
+  blue: [
+    { pos: { x: -18, y: 0, z: 74 }, yaw: 0 },
+    { pos: { x: 0, y: 0, z: 76 }, yaw: 0 },
+    { pos: { x: 18, y: 0, z: 74 }, yaw: 0 },
+    { pos: { x: -38, y: 0, z: 68 }, yaw: 0.25 },
+    { pos: { x: 38, y: 0, z: 68 }, yaw: -0.25 },
+  ],
+  red: [
+    { pos: { x: -18, y: 0, z: -74 }, yaw: Math.PI },
+    { pos: { x: 0, y: 0, z: -76 }, yaw: Math.PI },
+    { pos: { x: 18, y: 0, z: -74 }, yaw: Math.PI },
+    { pos: { x: -38, y: 0, z: -68 }, yaw: Math.PI - 0.25 },
+    { pos: { x: 38, y: 0, z: -68 }, yaw: Math.PI + 0.25 },
+  ],
+};
+
+const NEON_BOXES: MapBox[] = [
+  // 天台外围防弹玻璃与合金围栏 (176m × 176m)
+  { id: 'nc_bnd_n', x: 0, y: 5, z: -88.5, w: 178, h: 10, d: 1.4, mat: 'cyber_wall' },
+  { id: 'nc_bnd_s', x: 0, y: 5, z: 88.5, w: 178, h: 10, d: 1.4, mat: 'cyber_wall' },
+  { id: 'nc_bnd_w', x: -88.5, y: 5, z: 0, w: 1.4, h: 10, d: 178, mat: 'cyber_wall' },
+  { id: 'nc_bnd_e', x: 88.5, y: 5, z: 0, w: 1.4, h: 10, d: 178, mat: 'cyber_wall' },
+
+  // ===== 中央全息数据广场 =====
+  { id: 'nc_holo_base', x: 0, y: 0.5, z: 0, w: 8, h: 1.0, d: 8, mat: 'metal_dark' },
+  { id: 'nc_holo_spire', x: 0, y: 11, z: 0, w: 3.4, h: 20, d: 3.4, mat: 'neon_cyan', emissive: 0x00f0ff },
+  { id: 'nc_plaza_c1', x: -12, y: 0.8, z: -10, w: 5.5, h: 1.6, d: 1.2, mat: 'glass_tactical' },
+  { id: 'nc_plaza_c2', x: 12, y: 0.8, z: -10, w: 5.5, h: 1.6, d: 1.2, mat: 'glass_tactical' },
+  { id: 'nc_plaza_c3', x: -12, y: 0.8, z: 10, w: 5.5, h: 1.6, d: 1.2, mat: 'glass_tactical' },
+  { id: 'nc_plaza_c4', x: 12, y: 0.8, z: 10, w: 5.5, h: 1.6, d: 1.2, mat: 'glass_tactical' },
+
+  // ===== 南北双层超长空中天桥 (y=4.8, 俯瞰全广场!) =====
+  // 北天桥
+  { id: 'nc_br_n', x: 0, y: 4.5, z: -26, w: 46, h: 0.6, d: 8, mat: 'floor_deck' },
+  { id: 'nc_br_n_p1', x: -20, y: 2.2, z: -26, w: 2.2, h: 4.4, d: 7, mat: 'cyber_wall' },
+  { id: 'nc_br_n_p2', x: 20, y: 2.2, z: -26, w: 2.2, h: 4.4, d: 7, mat: 'cyber_wall' },
+  { id: 'nc_br_n_rail', x: 0, y: 5.4, z: -22.2, w: 34, h: 1.2, d: 0.4, mat: 'glass_tactical' },
+  { id: 'nc_br_n_rw', x: -31, y: 2.4, z: -26, w: 16, h: 4.8, d: 6.5, mat: 'metal_dark', rampDir: '+x' },
+  { id: 'nc_br_n_re', x: 31, y: 2.4, z: -26, w: 16, h: 4.8, d: 6.5, mat: 'metal_dark', rampDir: '-x' },
+
+  // 南天桥
+  { id: 'nc_br_s', x: 0, y: 4.5, z: 26, w: 46, h: 0.6, d: 8, mat: 'floor_deck' },
+  { id: 'nc_br_s_p1', x: -20, y: 2.2, z: 26, w: 2.2, h: 4.4, d: 7, mat: 'cyber_wall' },
+  { id: 'nc_br_s_p2', x: 20, y: 2.2, z: 26, w: 2.2, h: 4.4, d: 7, mat: 'cyber_wall' },
+  { id: 'nc_br_s_rail', x: 0, y: 5.4, z: 22.2, w: 34, h: 1.2, d: 0.4, mat: 'glass_tactical' },
+  { id: 'nc_br_s_rw', x: -31, y: 2.4, z: 26, w: 16, h: 4.8, d: 6.5, mat: 'metal_dark', rampDir: '+x' },
+  { id: 'nc_br_s_re', x: 31, y: 2.4, z: 26, w: 16, h: 4.8, d: 6.5, mat: 'metal_dark', rampDir: '-x' },
+
+  // ===== 西线：霓虹赛博商业街 (CYBER MALL) =====
+  { id: 'nc_mall_b1', x: -54, y: 4.5, z: -20, w: 16, h: 9.0, d: 14, mat: 'cyber_wall', emissive: 0xff2a85 },
+  { id: 'nc_mall_b2', x: -54, y: 4.5, z: 20, w: 16, h: 9.0, d: 14, mat: 'cyber_wall', emissive: 0x00f0ff },
+  { id: 'nc_mall_neon1', x: -45.5, y: 5.2, z: -20, w: 0.6, h: 3.4, d: 10, mat: 'neon_pink' },
+  { id: 'nc_mall_neon2', x: -45.5, y: 5.2, z: 20, w: 0.6, h: 3.4, d: 10, mat: 'neon_cyan' },
+  { id: 'nc_mall_c1', x: -54, y: 1.2, z: 0, w: 6, h: 2.4, d: 6, mat: 'metal_panel', emissive: 0xff2a85 },
+  { id: 'nc_mall_c2', x: -72, y: 1.5, z: -6, w: 4, h: 3.0, d: 12, mat: 'crate_blue' },
+  { id: 'nc_mall_c3', x: -72, y: 1.5, z: 12, w: 4, h: 3.0, d: 10, mat: 'crate_orange' },
+
+  // ===== 东线：高空停机坪大道 (HELIPAD) =====
+  { id: 'nc_heli_pad', x: 56, y: 0.25, z: 0, w: 28, h: 0.5, d: 28, mat: 'metal_dark' },
+  { id: 'nc_heli_c1', x: 42, y: 1.5, z: -18, w: 4.5, h: 3.0, d: 9, mat: 'crate_orange' },
+  { id: 'nc_heli_c2', x: 42, y: 1.5, z: 18, w: 4.5, h: 3.0, d: 9, mat: 'crate_blue' },
+  { id: 'nc_heli_tower', x: 76, y: 5.5, z: 0, w: 10, h: 11.0, d: 18, mat: 'cyber_wall', emissive: 0x00f0ff },
+  { id: 'nc_heli_cov1', x: 56, y: 0.75, z: -16, w: 7, h: 1.5, d: 1.4, mat: 'hazard' },
+  { id: 'nc_heli_cov2', x: 56, y: 0.75, z: 16, w: 7, h: 1.5, d: 1.4, mat: 'hazard' },
+  { id: 'nc_heli_cov3', x: 64, y: 0.75, z: 0, w: 1.4, h: 1.5, d: 7, mat: 'glass_tactical' },
+
+  // ===== 南北基地掩体群 =====
+  { id: 'nc_s_wall', x: 0, y: 2.4, z: 58, w: 22, h: 4.8, d: 2.0, mat: 'cyber_wall', emissive: 0x28a9ff },
+  { id: 'nc_s_l', x: -28, y: 1.5, z: 50, w: 8, h: 3.0, d: 2.2, mat: 'metal_panel' },
+  { id: 'nc_s_r', x: 28, y: 1.5, z: 50, w: 8, h: 3.0, d: 2.2, mat: 'metal_panel' },
+
+  { id: 'nc_n_wall', x: 0, y: 2.4, z: -58, w: 22, h: 4.8, d: 2.0, mat: 'cyber_wall', emissive: 0xff2a85 },
+  { id: 'nc_n_l', x: -28, y: 1.5, z: -50, w: 8, h: 3.0, d: 2.2, mat: 'metal_panel' },
+  { id: 'nc_n_r', x: 28, y: 1.5, z: -50, w: 8, h: 3.0, d: 2.2, mat: 'metal_panel' },
+];
+
+// ============================================================================
+// 地图 3: ORBITAL OUTPOST · 轨道前哨 (80m × 80m 快节奏紧凑图)
+// ============================================================================
 const ORBITAL_HARDPOINTS: HardpointDef[] = [
   { name: 'ALPHA · 轨道核心广场', x: 0, y: 0, z: 0, radius: 6.5 },
   { name: 'BRAVO · 西侧数据机房', x: -22, y: 0, z: 0, radius: 6.0 },
@@ -126,184 +313,48 @@ const ORBITAL_BOXES: MapBox[] = [
   { id: 'spawn_n_e', x: 16, y: 1.1, z: -24, w: 5.5, h: 2.2, d: 1.2, mat: 'metal_panel' },
 ];
 
-/**
- * ============================================================================
- * CS 经典沙漠灰 (de_dust2) 1:1 真实宏大尺度复刻 (168m × 168m, halfSize = 84)
- * 宏观空间完全还原 CS 真实跑图时间（T匪家->A门7s, T匪家->B点13s, A大道直线75m, 中门狙击线90m）
- * 人体工学尺寸（高台、木箱、门洞、B窗、Xbox跳箱）严格保持真实人类比例！
- * ============================================================================
- */
-const DUST2_SCALE = 1.6;
-
-const DUST2_HARDPOINTS: HardpointDef[] = [
-  { name: 'A SITE · A 点平台', x: 30 * DUST2_SCALE, y: 3.2, z: -34 * DUST2_SCALE, radius: 7.5 },
-  { name: 'B SITE · B 点包点', x: -34 * DUST2_SCALE, y: 1.2, z: -34 * DUST2_SCALE, radius: 7.5 },
-  { name: 'MID · 中门广场', x: -6 * DUST2_SCALE, y: 0, z: -18 * DUST2_SCALE, radius: 7.0 },
-  { name: 'A SHORT · A 小道高台', x: 11 * DUST2_SCALE, y: 3.2, z: -14 * DUST2_SCALE, radius: 6.5 },
-];
-
-const DUST2_SPAWNS: Record<Team, Array<{ pos: Vec3; yaw: number }>> = {
-  blue: [
-    { pos: { x: 8 * DUST2_SCALE, y: 0, z: -32 * DUST2_SCALE }, yaw: Math.PI },
-    { pos: { x: 13 * DUST2_SCALE, y: 0, z: -34 * DUST2_SCALE }, yaw: Math.PI },
-    { pos: { x: 4 * DUST2_SCALE, y: 0, z: -35 * DUST2_SCALE }, yaw: Math.PI },
-    { pos: { x: 16 * DUST2_SCALE, y: 0, z: -30 * DUST2_SCALE }, yaw: Math.PI + 0.3 },
-    { pos: { x: 1 * DUST2_SCALE, y: 0, z: -31 * DUST2_SCALE }, yaw: Math.PI - 0.3 },
-  ],
-  red: [
-    { pos: { x: -6 * DUST2_SCALE, y: 3.2, z: 43 * DUST2_SCALE }, yaw: 0 },
-    { pos: { x: 0, y: 3.2, z: 44 * DUST2_SCALE }, yaw: 0 },
-    { pos: { x: 6 * DUST2_SCALE, y: 3.2, z: 43 * DUST2_SCALE }, yaw: 0 },
-    { pos: { x: -12 * DUST2_SCALE, y: 3.2, z: 42 * DUST2_SCALE }, yaw: 0.2 },
-    { pos: { x: 12 * DUST2_SCALE, y: 3.2, z: 42 * DUST2_SCALE }, yaw: -0.2 },
-  ],
-};
-
-const DUST2_RAW_BOXES: MapBox[] = [
-  // ===== 外围沙漠砂岩高墙 =====
-  { id: 'd2_bnd_n', x: 0, y: 7.5, z: -52.5, w: 106, h: 15, d: 1.2, mat: 'sandstone' },
-  { id: 'd2_bnd_s', x: 0, y: 7.5, z: 52.5, w: 106, h: 15, d: 1.2, mat: 'sandstone' },
-  { id: 'd2_bnd_w', x: -52.5, y: 7.5, z: 0, w: 1.2, h: 15, d: 106, mat: 'sandstone' },
-  { id: 'd2_bnd_e', x: 52.5, y: 7.5, z: 0, w: 1.2, h: 15, d: 106, mat: 'sandstone' },
-
-  // 1. 南侧：T 匪家高台 (y=3.2) + 自杀道 (Suicide) + T 斜坡
-  { id: 'd2_t_plat', x: 0, y: 1.6, z: 44, w: 40, h: 3.2, d: 16, mat: 'sand_plaster' },
-  { id: 'd2_t_wall_l', x: -15, y: 4.1, z: 36.4, w: 10, h: 1.8, d: 1.0, mat: 'sandstone' },
-  { id: 'd2_t_wall_r', x: 12, y: 4.1, z: 36.4, w: 16, h: 1.8, d: 1.0, mat: 'sandstone' },
-  { id: 'd2_t_ramp_w', x: -24, y: 1.6, z: 42, w: 8, h: 3.2, d: 10, mat: 'sandstone', rampDir: '+x' },
-  { id: 'd2_t_ramp_e', x: 24, y: 1.6, z: 42, w: 8, h: 3.2, d: 10, mat: 'sandstone', rampDir: '-x' },
-  { id: 'd2_sui_w', x: -9.5, y: 4.2, z: 27, w: 1.6, h: 8.4, d: 18, mat: 'sandstone' },
-  { id: 'd2_sui_e', x: -1.5, y: 4.2, z: 27, w: 1.6, h: 8.4, d: 18, mat: 'sandstone' },
-  { id: 'd2_sui_ramp', x: -5.5, y: 1.4, z: 30, w: 6.4, h: 2.8, d: 12, mat: 'sand_plaster', rampDir: '+z' },
-
-  // 2. 西南 & 西侧：B 洞外广场 + 上 B 洞 + 下 B 洞
-  { id: 'd2_out_tun_floor', x: -38, y: 0.6, z: 24, w: 26, h: 1.2, d: 24, mat: 'sand_plaster' },
-  { id: 'd2_out_tun_ramp', x: -38, y: 0.6, z: 39, w: 14, h: 1.2, d: 6, mat: 'sandstone', rampDir: '-z' },
-  { id: 'd2_out_tun_box', x: -32, y: 2.0, z: 26, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
-
-  { id: 'd2_utun_floor', x: -38, y: 0.6, z: -3, w: 20, h: 1.2, d: 30, mat: 'sand_plaster' },
-  { id: 'd2_utun_roof', x: -38, y: 6.8, z: -3, w: 22, h: 0.8, d: 30, mat: 'sand_plaster' },
-  { id: 'd2_utun_wall_w', x: -48.5, y: 3.8, z: -3, w: 1.6, h: 6.4, d: 30, mat: 'sandstone' },
-  { id: 'd2_utun_wall_en', x: -27.5, y: 3.8, z: -13, w: 1.6, h: 6.4, d: 10, mat: 'sandstone' },
-  { id: 'd2_utun_wall_es', x: -27.5, y: 3.8, z: 7, w: 1.6, h: 6.4, d: 10, mat: 'sandstone' },
-  { id: 'd2_utun_pillar', x: -38, y: 3.8, z: -4, w: 2.8, h: 5.6, d: 2.8, mat: 'sandstone' },
-  { id: 'd2_utun_box', x: -44, y: 2.0, z: 4, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
-
-  { id: 'd2_ltun_ramp', x: -21, y: 0.6, z: -3, w: 11, h: 1.2, d: 8.5, mat: 'sandstone', rampDir: '-x' },
-  { id: 'd2_ltun_roof', x: -21, y: 6.2, z: -3, w: 12, h: 0.8, d: 10, mat: 'sand_plaster' },
-  { id: 'd2_ltun_wall_n', x: -21, y: 3.2, z: -8.2, w: 12, h: 6.4, d: 1.2, mat: 'sandstone' },
-  { id: 'd2_ltun_wall_s', x: -21, y: 3.2, z: 2.2, w: 12, h: 6.4, d: 1.2, mat: 'sandstone' },
-
-  // 3. 西北角：B 包点 + B 门 + B 窗
-  { id: 'd2_b_floor', x: -36, y: 0.6, z: -34, w: 28, h: 1.2, d: 32, mat: 'sand_plaster' },
-  { id: 'd2_b_plat', x: -45, y: 1.8, z: -38, w: 10, h: 1.2, d: 18, mat: 'sandstone' },
-  { id: 'd2_b_plat_ramp', x: -38, y: 1.8, z: -42, w: 4, h: 1.2, d: 6, mat: 'sandstone', rampDir: '-x' },
-  { id: 'd2_b_bigbox', x: -35, y: 2.4, z: -35, w: 2.8, h: 2.4, d: 2.8, mat: 'wood_crate' },
-  { id: 'd2_b_dblbox', x: -31, y: 2.0, z: -33, w: 2.2, h: 1.6, d: 2.2, mat: 'wood_crate' },
-  { id: 'd2_b_car', x: -45, y: 2.0, z: -24, w: 2.8, h: 1.6, d: 5.2, mat: 'crate_orange' },
-  { id: 'd2_b_backbox', x: -45, y: 3.2, z: -45, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_b_wall_s', x: -21.5, y: 4.0, z: -19, w: 1.6, h: 8.0, d: 8, mat: 'sandstone' },
-  { id: 'd2_b_wall_mid', x: -21.5, y: 4.0, z: -30.5, w: 1.6, h: 8.0, d: 5, mat: 'sandstone' },
-  { id: 'd2_b_wall_n', x: -21.5, y: 4.0, z: -44.5, w: 1.6, h: 8.0, d: 15, mat: 'sandstone' },
-  { id: 'd2_b_door_l', x: -21.5, y: 2.2, z: -23.6, w: 0.4, h: 3.8, d: 1.8, mat: 'wood_door' },
-  { id: 'd2_b_door_r', x: -21.5, y: 2.2, z: -27.4, w: 0.4, h: 3.8, d: 1.8, mat: 'wood_door' },
-  { id: 'd2_b_win_sill', x: -21.5, y: 1.1, z: -35, w: 1.6, h: 2.2, d: 4.2, mat: 'sand_plaster' },
-  { id: 'd2_b_win_top', x: -21.5, y: 6.2, z: -35, w: 1.6, h: 3.6, d: 4.2, mat: 'sandstone' },
-  { id: 'd2_b_door_ramp', x: -18, y: 0.6, z: -25.5, w: 5.4, h: 1.2, d: 6.5, mat: 'sandstone', rampDir: '-x' },
-  { id: 'd2_b_win_box', x: -19.2, y: 0.6, z: -35, w: 2.2, h: 1.2, d: 2.6, mat: 'wood_crate' },
-
-  // 4. 中路 (Mid) + 经典双开木中门 + Xbox 跳箱
-  { id: 'd2_topmid_plat', x: -4, y: 1.0, z: 16, w: 22, h: 2.0, d: 14, mat: 'sand_plaster' },
-  { id: 'd2_mid_slope', x: -5, y: 1.0, z: 1, w: 18, h: 2.0, d: 16, mat: 'sand_plaster', rampDir: '+z' },
-  { id: 'd2_mid_wall_w', x: -15, y: 4.0, z: -13, w: 1.8, h: 8.0, d: 10, mat: 'sandstone' },
-  { id: 'd2_mdoor_wall_l', x: -13, y: 4.0, z: -20, w: 6, h: 8.0, d: 1.6, mat: 'sandstone' },
-  { id: 'd2_mdoor_wall_r', x: 2.5, y: 4.0, z: -20, w: 9, h: 8.0, d: 1.6, mat: 'sandstone' },
-  { id: 'd2_mdoor_leaf_l', x: -8.3, y: 2.1, z: -20, w: 3.2, h: 4.2, d: 0.45, mat: 'wood_door' },
-  { id: 'd2_mdoor_leaf_r', x: -3.7, y: 2.1, z: -20, w: 3.2, h: 4.2, d: 0.45, mat: 'wood_door' },
-  { id: 'd2_mdoor_top', x: -6, y: 6.0, z: -20, w: 8.5, h: 4.0, d: 1.6, mat: 'sandstone' },
-  { id: 'd2_xbox', x: 3.8, y: 0.85, z: -12, w: 2.4, h: 1.7, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_topmid_box', x: 1, y: 2.8, z: 14, w: 2.4, h: 1.6, d: 2.4, mat: 'wood_crate' },
-
-  // 5. A 小道 (Catwalk) + 正下方 CT 警家地道
-  { id: 'd2_cat_ramp_s', x: 11, y: 1.4, z: 12, w: 6, h: 2.8, d: 10, mat: 'sandstone', rampDir: '-z' },
-  { id: 'd2_cat_walk_s', x: 11, y: 1.4, z: -5, w: 7, h: 2.8, d: 24, mat: 'sand_plaster' },
-  { id: 'd2_cat_rail', x: 7.8, y: 3.35, z: -8, w: 0.6, h: 1.1, d: 14, mat: 'sandstone' },
-  { id: 'd2_cat_bridge', x: 11, y: 2.9, z: -26, w: 8, h: 0.6, d: 18, mat: 'sand_plaster' },
-  { id: 'd2_cat_br_w', x: 7.2, y: 3.7, z: -26, w: 0.6, h: 1.2, d: 18, mat: 'sandstone' },
-  { id: 'd2_cat_to_a', x: 18, y: 2.9, z: -32, w: 7, h: 0.6, d: 8, mat: 'sand_plaster' },
-  { id: 'd2_ct_box1', x: 1, y: 0.9, z: -38, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_ct_box2', x: -8, y: 0.9, z: -34, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
-
-  // 6. 东北角：A 包点 + A 斜坡 + A 大道 + 大坑 Pit + A 门蓝门房
-  { id: 'd2_a_site', x: 34, y: 1.6, z: -36, w: 26, h: 3.2, d: 20, mat: 'sand_plaster' },
-  { id: 'd2_a_defbox', x: 31, y: 4.1, z: -35, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_a_tribox1', x: 33.6, y: 3.95, z: -33.5, w: 2.0, h: 1.5, d: 2.0, mat: 'wood_crate' },
-  { id: 'd2_a_tribox2', x: 38, y: 4.1, z: -41, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_a_ramp', x: 36, y: 1.6, z: -19, w: 12, h: 3.2, d: 14, mat: 'sandstone', rampDir: '-z' },
-  { id: 'd2_a_ct_wall', x: 22, y: 4.0, z: -21, w: 2.0, h: 8.0, d: 10, mat: 'sandstone' },
-  { id: 'd2_along_wall_w', x: 21, y: 4.5, z: 2, w: 2.0, h: 9.0, d: 34, mat: 'sandstone' },
-  { id: 'd2_along_car', x: 47, y: 0.9, z: -16, w: 3.0, h: 1.8, d: 5.4, mat: 'crate_orange' },
-  { id: 'd2_along_blue', x: 25, y: 1.4, z: 10, w: 3.0, h: 2.8, d: 6.4, mat: 'crate_blue' },
-  { id: 'd2_along_midbox', x: 37, y: 0.85, z: 2, w: 2.4, h: 1.7, d: 2.4, mat: 'wood_crate' },
-  { id: 'd2_pit_lip', x: 44, y: 0.65, z: 16, w: 10, h: 1.3, d: 1.8, mat: 'sandstone' },
-  { id: 'd2_pit_ramp', x: 44, y: 0.65, z: 20, w: 10, h: 1.3, d: 6, mat: 'sand_plaster', rampDir: '-z' },
-
-  // A 门独立蓝门房
-  { id: 'd2_ldoor_roof', x: 28, y: 6.4, z: 28, w: 16, h: 0.8, d: 12, mat: 'sand_plaster' },
-  { id: 'd2_ldoor_wall_n', x: 26, y: 3.2, z: 22, w: 10, h: 6.4, d: 1.4, mat: 'sandstone' },
-  { id: 'd2_ldoor_wall_s', x: 28, y: 3.2, z: 34, w: 16, h: 6.4, d: 1.4, mat: 'sandstone' },
-  { id: 'd2_ldoor_blue_l', x: 35.5, y: 2.0, z: 24.5, w: 0.45, h: 4.0, d: 2.4, mat: 'crate_blue' },
-  { id: 'd2_ldoor_blue_r', x: 35.5, y: 2.0, z: 31.2, w: 0.45, h: 4.0, d: 2.4, mat: 'crate_blue' },
-  { id: 'd2_ldoor_outbox', x: 16, y: 0.9, z: 28, w: 2.4, h: 1.8, d: 2.4, mat: 'wood_crate' },
-];
-
-// 将宏观空间放大 1.6x 达到 168m × 168m 真实 CS 跑图规模，同时保持独立木箱/车辆符合真实人体比例
-const DUST2_BOXES: MapBox[] = DUST2_RAW_BOXES.map((b) => {
-  const isProp = b.mat === 'wood_crate' || b.id.includes('car');
-  return {
-    ...b,
-    x: Number((b.x * DUST2_SCALE).toFixed(2)),
-    z: Number((b.z * DUST2_SCALE).toFixed(2)),
-    w: Number((isProp ? b.w * 1.15 : b.w * DUST2_SCALE).toFixed(2)),
-    d: Number((isProp ? b.d * 1.15 : b.d * DUST2_SCALE).toFixed(2)),
-  };
-});
-
 export const MAPS: Record<MapId, MapDefinition> = {
+  frostbite: {
+    id: 'frostbite',
+    name: 'FROSTBITE · 极地科考要塞',
+    subtitle: '168×168m 超大雪原基地 · 中央雷达穹顶/60m室内机库/85m冰脊狙击线',
+    theme: 'arctic',
+    halfSize: 84,
+    boxes: FROSTBITE_BOXES,
+    hardpoints: FROSTBITE_HARDPOINTS,
+    spawns: FROSTBITE_SPAWNS,
+  },
+  neoncity: {
+    id: 'neoncity',
+    name: 'NEON SKYLINE · 霓虹赛博天台',
+    subtitle: '176×176m 超大都市天台 · 双层空中天桥/赛博商业街/高空停机坪',
+    theme: 'cyber',
+    halfSize: 88,
+    boxes: NEON_BOXES,
+    hardpoints: NEON_HARDPOINTS,
+    spawns: NEON_SPAWNS,
+  },
   orbital: {
     id: 'orbital',
     name: 'ORBITAL OUTPOST · 轨道前哨',
-    subtitle: '80×80m 近未来夜战双层工业基地',
+    subtitle: '80×80m 快节奏夜战工业基地',
     theme: 'night',
     halfSize: 40,
     boxes: ORBITAL_BOXES,
     hardpoints: ORBITAL_HARDPOINTS,
     spawns: ORBITAL_SPAWNS,
   },
-  dust2: {
-    id: 'dust2',
-    name: 'de_dust2 · 经典沙漠灰',
-    subtitle: '168×168m 真实 CS 宏大尺度 · T高台狙中门/CT地道/75m A大道/上下B洞',
-    theme: 'desert',
-    halfSize: 84,
-    boxes: DUST2_BOXES,
-    hardpoints: DUST2_HARDPOINTS,
-    spawns: DUST2_SPAWNS,
-  },
 };
 
-export function getMapDef(mapId: MapId = 'orbital'): MapDefinition {
-  return MAPS[mapId] || MAPS.orbital;
+export function getMapDef(mapId: MapId = 'frostbite'): MapDefinition {
+  return MAPS[mapId] || MAPS.frostbite;
 }
 
-/**
- * 射线与当前地图 AABB 相交检测（返回精确交点与表面法线）
- */
 export function raycastMap(
   origin: Vec3,
   dir: Vec3,
   maxDist: number,
-  mapId: MapId = 'orbital'
+  mapId: MapId = 'frostbite'
 ): { hit: boolean; dist: number; point: Vec3; normal: Vec3; boxId?: string } {
   const boxes = getMapDef(mapId).boxes;
   let closest = maxDist;

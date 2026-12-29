@@ -125,12 +125,12 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
             if (weaponId === 'ak47' && (n.includes('Wood') || n.includes('Buttstock') || n.includes('Pistol_Grip'))) {
               mesh.material = getWalnutWoodMat();
             } else if (n.includes('Optic_Lens')) {
-              mesh.material = new THREE.MeshPhysicalMaterial({
+              // 让 M4A1 光学镜片极度通透不发糊，并在镜筒中加真实发光红点
+              mesh.material = new THREE.MeshBasicMaterial({
                 color: 0x38d9ff,
-                roughness: 0.08,
-                metalness: 0.2,
                 transparent: true,
-                opacity: 0.42,
+                opacity: 0.08,
+                depthWrite: false,
               });
             } else if (n.includes('Bolt_Carrier') || n.includes('Charging_Handle')) {
               mesh.material = new THREE.MeshStandardMaterial({

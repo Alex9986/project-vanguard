@@ -19,7 +19,13 @@ import {
   type WeaponId,
 } from '../shared/types.ts';
 import { getMapDef, raycastMap } from '../shared/mapData.ts';
-import { createDesertEnvironment, createMaterialBank, createSciFiEnvironment, type MaterialBank } from './engine/textures.ts';
+import {
+  createArcticEnvironment,
+  createCyberEnvironment,
+  createMaterialBank,
+  createSciFiEnvironment,
+  type MaterialBank,
+} from './engine/textures.ts';
 import { SoundEngine } from './engine/audio.ts';
 import { buildWeaponViewModel, type WeaponViewModel } from './engine/weapons.ts';
 import { buildArenaScene, createRemoteAvatar, type ArenaHandle, type HardpointVisual, type RemoteAvatar } from './engine/world.ts';
@@ -79,12 +85,13 @@ class VanguardGame {
   // Local player state
   private myId = '';
   private myTeam: Team = 'blue';
-  private myMap: MapId = 'dust2';
+  private myMap: MapId = 'frostbite';
   private myName = `OP-${Math.floor(100 + Math.random() * 899)}`;
   private myRoom = 'ALPHA-1';
   private mats!: MaterialBank;
   private nightEnv!: THREE.Texture;
-  private desertEnv!: THREE.Texture;
+  private arcticEnv!: THREE.Texture;
+  private cyberEnv!: THREE.Texture;
   private arenaHandle: ArenaHandle | null = null;
   private pos = new THREE.Vector3(0, 0, 32);
   private vel = new THREE.Vector3();
@@ -207,6 +214,7 @@ class VanguardGame {
     damageVignette: document.getElementById('damage-vignette')!,
     scanOverlay: document.getElementById('scan-overlay')!,
     sniperScope: document.getElementById('sniper-scope')!,
+    m4a1Optic: document.getElementById('m4a1-optic')!,
     reloadWrap: document.getElementById('reload-bar-wrap')!,
     reloadFill: document.getElementById('reload-fill')!,
     scanCd: document.getElementById('scan-cd')!,
@@ -260,7 +268,7 @@ class VanguardGame {
       this.el.inputRoom.value = this.myRoom;
     }
     const mapParam = params.get('map');
-    if (mapParam === 'orbital' || mapParam === 'dust2') {
+    if (mapParam === 'frostbite' || mapParam === 'neoncity' || mapParam === 'orbital') {
       this.myMap = mapParam;
     }
     this.el.inputName.value = this.myName;
@@ -282,7 +290,8 @@ class VanguardGame {
 
     this.scene = new THREE.Scene();
     this.nightEnv = createSciFiEnvironment(this.renderer);
-    this.desertEnv = createDesertEnvironment(this.renderer);
+    this.arcticEnv = createArcticEnvironment(this.renderer);
+    this.cyberEnv = createCyberEnvironment(this.renderer);
 
     this.camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.1, 420);
     this.camera.rotation.order = 'YXZ';
@@ -382,7 +391,7 @@ class VanguardGame {
     syncMapButtons();
     document.querySelectorAll('.map-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextMap = (btn.getAttribute('data-map') as MapId) || 'dust2';
+        const nextMap = (btn.getAttribute('data-map') as MapId) || 'frostbite';
         if (nextMap !== this.myMap) {
           this.loadMap(nextMap);
           syncMapButtons();
@@ -495,6 +504,8 @@ class VanguardGame {
       if (!this.pointerLocked && this.deployed) {
         this.isFiring = false;
         this.isAds = false;
+        this.el.m4a1Optic.classList.remove('active');
+        this.el.sniperScope.classList.remove('active');
         this.el.lobby.classList.remove('hidden');
         this.el.btnPlay.textContent = '继续战斗 (RESUME)';
       }
@@ -626,10 +637,10 @@ class VanguardGame {
     for (const d of this.decalPool) d.visible = false;
 
     const def = getMapDef(mapId);
-    const envTex = def.theme === 'desert' ? this.desertEnv : this.nightEnv;
+    const envTex = def.theme === 'arctic' ? this.arcticEnv : def.theme === 'cyber' ? this.cyberEnv : this.nightEnv;
     this.scene.environment = envTex;
     this.weaponScene.environment = envTex;
-    this.renderer.toneMappingExposure = def.theme === 'desert' ? 1.08 : 1.42;
+    this.renderer.toneMappingExposure = def.theme === 'arctic' ? 1.06 : def.theme === 'cyber' ? 1.32 : 1.42;
 
     this.arenaHandle = buildArenaScene(this.scene, this.mats, mapId);
     this.hardpointVisual = this.arenaHandle.hardpoint;
@@ -781,6 +792,8 @@ class VanguardGame {
       this.alive = false;
       this.isFiring = false;
       this.isAds = false;
+      this.el.m4a1Optic.classList.remove('active');
+      this.el.sniperScope.classList.remove('active');
       this.el.deathOverlay.classList.remove('hidden');
       const weapLabel = msg.weapon === 'frag' ? '破片手雷' : WEAPONS[msg.weapon].shortName;
       this.el.deathKiller.textContent = `被 ${msg.killerName} [${weapLabel}] 击杀`;
@@ -1478,7 +1491,13 @@ class VanguardGame {
     }
 
     const useSniperScope = this.currentWeapon === 'k88' && this.adsBlend > 0.72;
+    const useM4Optic = this.currentWeapon === 'm4a1' && this.adsBlend > 0.62;
     this.el.sniperScope.classList.toggle('active', useSniperScope);
+    this.el.m4a1Optic.classList.toggle('active', useM4Optic);
+    if (useM4Optic) {
+      const kickPx = Math.round(this.recoilKickZ * 180);
+      this.el.m4a1Optic.style.transform = `translateY(${-kickPx}px) scale(${1 + this.recoilKickZ * 0.4})`;
+    }
     this.el.crosshair.style.opacity = this.adsBlend > 0.55 ? '0' : '1';
     this.crosshairSpread = Math.max(0, this.crosshairSpread - dt * 38);
     const gap = Math.round(7 + this.crosshairSpread + (horizSpeed > 2 ? 4 : 0));
@@ -1487,7 +1506,7 @@ class VanguardGame {
     // 更新第一人称武器程序化动画
     const vm = this.viewModels[this.currentWeapon];
     if (vm) {
-      vm.root.visible = !useSniperScope;
+      vm.root.visible = !useSniperScope && !useM4Optic;
       this.recoilKickZ = THREE.MathUtils.lerp(this.recoilKickZ, 0, Math.min(1, dt * 16));
       this.recoilPitchOffset = THREE.MathUtils.lerp(this.recoilPitchOffset, 0, Math.min(1, dt * 14));
       this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 10));
@@ -1686,7 +1705,7 @@ class VanguardGame {
     const h = this.el.minimap.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const scale = this.myMap === 'dust2' ? 1.15 : 2.0;
+    const scale = getMapDef(this.myMap).halfSize > 60 ? 1.15 : 2.0;
 
     ctx.clearRect(0, 0, w, h);
 
@@ -1725,8 +1744,8 @@ class VanguardGame {
       if (Math.abs(bx) > 110 && Math.abs(bz) > 110) continue;
       ctx.fillStyle = b.rampDir
         ? 'rgba(240, 180, 76, 0.28)'
-        : b.mat === 'wood_crate'
-        ? 'rgba(180, 130, 75, 0.45)'
+        : b.mat === 'neon_pink' || b.mat === 'neon_cyan'
+        ? 'rgba(255, 42, 133, 0.45)'
         : 'rgba(140, 175, 210, 0.24)';
       ctx.fillRect(bx - bw * 0.5, bz - bd * 0.5, bw, bd);
     }

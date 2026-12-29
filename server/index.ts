@@ -84,9 +84,10 @@ function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId): Ro
   const key = (roomId || 'ALPHA-1').trim().toUpperCase().slice(0, 16) || 'ALPHA-1';
   let room = rooms.get(key);
   if (!room) {
+    const validMap: MapId = mapId === 'neoncity' || mapId === 'orbital' ? mapId : 'frostbite';
     room = {
       id: key,
-      mapId: mapId === 'dust2' ? 'dust2' : 'orbital',
+      mapId: validMap,
       players: new Map(),
       grenades: [],
       shields: [],
@@ -404,7 +405,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
     if (!bot.isBot || !bot.alive) continue;
 
     let closestEnemy: ServerPlayer | null = null;
-    let closestDist = room.mapId === 'dust2' ? 68 : 38;
+    let closestDist = getMapDef(room.mapId).halfSize > 60 ? 72 : 38;
     const botEye: Vec3 = { x: bot.x, y: bot.y + 1.55, z: bot.z };
 
     for (const other of players) {
@@ -795,7 +796,7 @@ wss.on('connection', (ws) => {
         currentRoom.players.delete(playerId);
         syncBots(currentRoom);
       }
-      const room = getOrCreateRoom(msg.room, msg.botsEnabled, msg.mapId || 'orbital');
+      const room = getOrCreateRoom(msg.room, msg.botsEnabled, msg.mapId || 'frostbite');
       room.botsEnabled = msg.botsEnabled;
       currentRoom = room;
       playerId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;

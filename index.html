@@ -20,6 +20,17 @@
         <div class="scope-dot"></div>
       </div>
 
+      <!-- M4A1 清晰全息红点光学瞄准镜 -->
+      <div id="m4a1-optic">
+        <div class="rd-housing">
+          <div class="rd-tick rd-t"></div>
+          <div class="rd-tick rd-b"></div>
+          <div class="rd-tick rd-l"></div>
+          <div class="rd-tick rd-r"></div>
+          <div class="rd-dot"></div>
+        </div>
+      </div>
+
       <!-- 局内 3A 战术 HUD -->
       <div id="hud" class="hidden">
         <!-- APEX 风格 3D 投影伤害飘字层 -->
@@ -221,15 +232,20 @@
             </div>
 
             <div class="map-picker">
-              <button class="map-btn dust2 active" data-map="dust2">
-                <span class="m-tag">CLASSIC MAP</span>
-                <span class="m-name">沙漠灰 · DUST II</span>
-                <span class="m-sub">烈日砂岩 · A大/A小/中门/B通</span>
+              <button class="map-btn frostbite active" data-map="frostbite">
+                <span class="m-tag">168×168m · ARCTIC</span>
+                <span class="m-name">极地科考要塞</span>
+                <span class="m-sub">雪原雷达/室内机库/冰脊</span>
+              </button>
+              <button class="map-btn neoncity" data-map="neoncity">
+                <span class="m-tag">176×176m · CYBER</span>
+                <span class="m-name">霓虹赛博天台</span>
+                <span class="m-sub">双层天桥/商业街/停机坪</span>
               </button>
               <button class="map-btn orbital" data-map="orbital">
-                <span class="m-tag">SCI-FI MAP</span>
+                <span class="m-tag">80×80m · FAST</span>
                 <span class="m-name">轨道前哨</span>
-                <span class="m-sub">夜战工业 · 双层高架核心广场</span>
+                <span class="m-sub">快节奏夜战工业基地</span>
               </button>
             </div>
 
@@ -266,7 +282,7 @@
           <div class="lobby-side-info">
             <div class="info-chip">
               <div class="info-k">当前作战地图</div>
-              <div class="info-v" id="lobby-map-desc">DUST II · 经典沙漠灰（烈日砂岩 · A大/A小/中门对狙/B通）</div>
+              <div class="info-v" id="lobby-map-desc">FROSTBITE · 极地科考要塞（168×168m 超大雪原基地）</div>
             </div>
             <div class="info-chip">
               <div class="info-k">战术机动与装备</div>

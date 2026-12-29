@@ -1,6 +1,6 @@
 export type Team = 'blue' | 'red';
 
-export type MapId = 'orbital' | 'dust2';
+export type MapId = 'frostbite' | 'neoncity' | 'orbital';
 
 export type WeaponId = 'ak47' | 'm4a1' | 'vx9' | 'k88' | 'p22';
 

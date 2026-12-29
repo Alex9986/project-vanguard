@@ -21,7 +21,8 @@ function finalizeTex(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, isColo
 
 export interface MaterialBank {
   floor: THREE.MeshStandardMaterial;
-  sand_floor: THREE.MeshStandardMaterial;
+  snow_floor: THREE.MeshStandardMaterial;
+  cyber_floor: THREE.MeshStandardMaterial;
   concrete: THREE.MeshStandardMaterial;
   metal_dark: THREE.MeshStandardMaterial;
   metal_panel: THREE.MeshStandardMaterial;
@@ -31,10 +32,12 @@ export interface MaterialBank {
   hazard: THREE.MeshStandardMaterial;
   core_pillar: THREE.MeshStandardMaterial;
   floor_deck: THREE.MeshStandardMaterial;
-  sandstone: THREE.MeshStandardMaterial;
-  sand_plaster: THREE.MeshStandardMaterial;
-  wood_crate: THREE.MeshStandardMaterial;
-  wood_door: THREE.MeshStandardMaterial;
+  snow_rock: THREE.MeshStandardMaterial;
+  arctic_wall: THREE.MeshStandardMaterial;
+  ice_block: THREE.MeshPhysicalMaterial;
+  cyber_wall: THREE.MeshStandardMaterial;
+  neon_pink: THREE.MeshStandardMaterial;
+  neon_cyan: THREE.MeshStandardMaterial;
   gunMetal: THREE.MeshStandardMaterial;
   gunAccent: THREE.MeshStandardMaterial;
   gunCarbon: THREE.MeshStandardMaterial;
@@ -267,137 +270,129 @@ export function createMaterialBank(): MaterialBank {
     metalness: 0.45,
   });
 
-  // 10. 沙漠灰专属 4 套 PBR 材质（黄沙石板地、暖色砂岩砌块、风化灰泥墙、经典 CS 木质军火箱）
-  const [sfC, sfCtx] = makeCanvas(512, 512);
-  sfCtx.fillStyle = '#c9a675';
-  sfCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 9000; i++) {
-    const d = Math.floor((Math.random() - 0.5) * 34);
-    sfCtx.fillStyle = `rgb(${200 + d},${166 + d},${118 + d})`;
-    sfCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+  // 10. 极地科考要塞专属 PBR 材质（积雪地面、极地钢构墙、冰岩、晶莹冰块）
+  const [snC, snCtx] = makeCanvas(512, 512);
+  snCtx.fillStyle = '#d6e3f0';
+  snCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 8000; i++) {
+    const v = 205 + Math.floor(Math.random() * 42);
+    snCtx.fillStyle = `rgb(${v},${v + 5},${Math.min(255, v + 12)})`;
+    snCtx.fillRect(Math.random() * 512, Math.random() * 512, 4, 3);
   }
-  sfCtx.strokeStyle = 'rgba(115, 86, 52, 0.35)';
-  sfCtx.lineWidth = 3;
-  for (let p = 0; p < 512; p += 128) {
-    sfCtx.strokeRect(p + 2, 2, 124, 250);
-    sfCtx.strokeRect(p + 2, 258, 124, 250);
-  }
-  const sand_floor = new THREE.MeshStandardMaterial({
-    map: finalizeTex(sfC, 18, 18, true),
-    bumpMap: finalizeTex(sfC, 18, 18, false),
+  snCtx.strokeStyle = 'rgba(130, 160, 190, 0.25)';
+  snCtx.lineWidth = 3;
+  snCtx.strokeRect(4, 4, 504, 504);
+  const snow_floor = new THREE.MeshStandardMaterial({
+    map: finalizeTex(snC, 28, 28, true),
+    bumpMap: finalizeTex(snC, 28, 28, false),
     bumpScale: 0.05,
-    roughness: 0.88,
-    metalness: 0.04,
+    roughness: 0.72,
+    metalness: 0.06,
   });
 
-  const [ssC, ssCtx] = makeCanvas(512, 512);
-  ssCtx.fillStyle = '#cfa976';
-  ssCtx.fillRect(0, 0, 512, 512);
-  for (let row = 0; row < 8; row++) {
-    const y = row * 64;
-    const offset = (row % 2) * 64;
-    for (let col = -1; col < 5; col++) {
-      const x = col * 128 + offset;
-      const tone = Math.floor((Math.random() - 0.5) * 20);
-      ssCtx.fillStyle = `rgb(${208 + tone},${171 + tone},${122 + tone})`;
-      ssCtx.fillRect(x + 3, y + 3, 122, 58);
-      ssCtx.strokeStyle = '#9a784e';
-      ssCtx.lineWidth = 3;
-      ssCtx.strokeRect(x + 2, y + 2, 124, 60);
-    }
-  }
-  for (let i = 0; i < 4000; i++) {
-    ssCtx.fillStyle = 'rgba(90, 62, 32, 0.14)';
-    ssCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
-  }
-  const sandstone = new THREE.MeshStandardMaterial({
-    map: finalizeTex(ssC, 2, 1, true),
-    bumpMap: finalizeTex(ssC, 2, 1, false),
-    bumpScale: 0.07,
-    roughness: 0.86,
-    metalness: 0.05,
-  });
-
-  const [spC, spCtx] = makeCanvas(512, 512);
-  spCtx.fillStyle = '#d8c29d';
-  spCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 6500; i++) {
-    const v = Math.floor((Math.random() - 0.5) * 26);
-    spCtx.fillStyle = `rgb(${214 + v},${192 + v},${154 + v})`;
-    spCtx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
-  }
-  // 底部风沙剥落感
-  const grad = spCtx.createLinearGradient(0, 340, 0, 512);
-  grad.addColorStop(0, 'rgba(130, 96, 56, 0)');
-  grad.addColorStop(1, 'rgba(130, 96, 56, 0.36)');
-  spCtx.fillStyle = grad;
-  spCtx.fillRect(0, 340, 512, 172);
-  const sand_plaster = new THREE.MeshStandardMaterial({
-    map: finalizeTex(spC, 2, 1, true),
-    bumpMap: finalizeTex(spC, 2, 1, false),
+  const [awC, awCtx] = makeCanvas(512, 512);
+  awCtx.fillStyle = '#c2cedb';
+  awCtx.fillRect(0, 0, 512, 512);
+  awCtx.strokeStyle = '#6f8094';
+  awCtx.lineWidth = 6;
+  awCtx.strokeRect(4, 4, 504, 248);
+  awCtx.strokeRect(4, 260, 504, 248);
+  awCtx.fillStyle = '#e85d22'; // 极地醒目橙红警戒条
+  awCtx.fillRect(16, 430, 480, 22);
+  awCtx.fillStyle = '#2b3847';
+  awCtx.font = 'bold 28px monospace';
+  awCtx.fillText('FROSTBITE // SEC-09', 36, 92);
+  const arctic_wall = new THREE.MeshStandardMaterial({
+    map: finalizeTex(awC, 2, 1, true),
+    bumpMap: finalizeTex(awC, 2, 1, false),
     bumpScale: 0.04,
-    roughness: 0.84,
-    metalness: 0.04,
+    roughness: 0.52,
+    metalness: 0.35,
   });
 
-  // 经典 CS 木质军火箱（木板纹 + 边框 + 对角加强筋）
-  const [wcC, wcCtx] = makeCanvas(512, 512);
-  wcCtx.fillStyle = '#9c7344';
-  wcCtx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 64) {
-    wcCtx.fillStyle = y % 128 === 0 ? '#936a3c' : '#a47a4a';
-    wcCtx.fillRect(0, y, 512, 62);
-    wcCtx.fillStyle = '#5c3f1e';
-    wcCtx.fillRect(0, y + 61, 512, 3);
+  const [srC, srCtx] = makeCanvas(512, 512);
+  srCtx.fillStyle = '#4e5d6e';
+  srCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 6500; i++) {
+    const isSnow = Math.random() > 0.62;
+    srCtx.fillStyle = isSnow ? 'rgba(220,236,250,0.45)' : 'rgba(42,52,66,0.5)';
+    srCtx.fillRect(Math.random() * 512, Math.random() * 512, 8, 5);
   }
-  // 对角加强木条
-  wcCtx.strokeStyle = '#755128';
-  wcCtx.lineWidth = 42;
-  wcCtx.beginPath();
-  wcCtx.moveTo(24, 24);
-  wcCtx.lineTo(488, 488);
-  wcCtx.stroke();
-  wcCtx.strokeStyle = '#634320';
-  wcCtx.lineWidth = 44;
-  wcCtx.strokeRect(22, 22, 468, 468);
-  // 军工喷字
-  wcCtx.fillStyle = 'rgba(30, 22, 14, 0.58)';
-  wcCtx.font = 'bold 34px monospace';
-  wcCtx.fillText('DUST-II // MIL-SPEC', 62, 110);
-  const wood_crate = new THREE.MeshStandardMaterial({
-    map: finalizeTex(wcC, 1, 1, true),
-    bumpMap: finalizeTex(wcC, 1, 1, false),
-    bumpScale: 0.06,
-    roughness: 0.78,
+  const snow_rock = new THREE.MeshStandardMaterial({
+    map: finalizeTex(srC, 2, 2, true),
+    bumpMap: finalizeTex(srC, 2, 2, false),
+    bumpScale: 0.1,
+    roughness: 0.84,
     metalness: 0.08,
   });
 
-  // 经典 CS 沙漠灰深棕色双开重型木门（中门 / B门）
-  const [wdC, wdCtx] = makeCanvas(256, 512);
-  wdCtx.fillStyle = '#5c3c22';
-  wdCtx.fillRect(0, 0, 256, 512);
-  for (let x = 0; x < 256; x += 32) {
-    wdCtx.fillStyle = x % 64 === 0 ? '#52341c' : '#664327';
-    wdCtx.fillRect(x, 0, 30, 512);
+  const ice_block = new THREE.MeshPhysicalMaterial({
+    color: 0x8be2ff,
+    roughness: 0.18,
+    metalness: 0.08,
+    transmission: 0.35,
+    transparent: true,
+    opacity: 0.86,
+    ior: 1.31,
+  });
+
+  // 11. 霓虹赛博天台专属 PBR 材质（湿润反光柏油、深紫合金幕墙、品红/青蓝霓虹灯箱）
+  const [cfC, cfCtx] = makeCanvas(512, 512);
+  cfCtx.fillStyle = '#141724';
+  cfCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 7000; i++) {
+    const v = 18 + Math.floor(Math.random() * 20);
+    cfCtx.fillStyle = `rgb(${v},${v + 2},${v + 12})`;
+    cfCtx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
   }
-  // 门板铁质横条与铆钉
-  wdCtx.fillStyle = '#2b2420';
-  wdCtx.fillRect(0, 80, 256, 26);
-  wdCtx.fillRect(0, 390, 256, 26);
-  wdCtx.strokeStyle = '#332012';
-  wdCtx.lineWidth = 14;
-  wdCtx.strokeRect(7, 7, 242, 498);
-  const wood_door = new THREE.MeshStandardMaterial({
-    map: finalizeTex(wdC, 1, 1, true),
-    bumpMap: finalizeTex(wdC, 1, 1, false),
-    bumpScale: 0.05,
-    roughness: 0.72,
-    metalness: 0.16,
+  cfCtx.strokeStyle = 'rgba(0, 240, 255, 0.22)';
+  cfCtx.lineWidth = 3;
+  cfCtx.strokeRect(4, 4, 504, 504);
+  const cyber_floor = new THREE.MeshStandardMaterial({
+    map: finalizeTex(cfC, 30, 30, true),
+    roughnessMap: finalizeTex(floorRoughC, 30, 30, false),
+    roughness: 0.34,
+    metalness: 0.42,
+  });
+
+  const [cwC, cwCtx] = makeCanvas(512, 512);
+  cwCtx.fillStyle = '#181c2e';
+  cwCtx.fillRect(0, 0, 512, 512);
+  cwCtx.strokeStyle = '#0c0f1a';
+  cwCtx.lineWidth = 8;
+  for (let y = 0; y < 512; y += 64) {
+    cwCtx.strokeRect(4, y + 4, 504, 56);
+  }
+  cwCtx.fillStyle = '#00e5ff';
+  cwCtx.fillRect(24, 24, 180, 10);
+  cwCtx.fillStyle = '#ff2a85';
+  cwCtx.fillRect(220, 24, 120, 10);
+  const cyber_wall = new THREE.MeshStandardMaterial({
+    map: finalizeTex(cwC, 2, 1, true),
+    roughness: 0.32,
+    metalness: 0.76,
+  });
+
+  const neon_pink = new THREE.MeshStandardMaterial({
+    color: 0xff2a85,
+    emissive: new THREE.Color(0xff2a85),
+    emissiveIntensity: 1.65,
+    roughness: 0.2,
+    metalness: 0.5,
+  });
+
+  const neon_cyan = new THREE.MeshStandardMaterial({
+    color: 0x00f0ff,
+    emissive: new THREE.Color(0x00e5ff),
+    emissiveIntensity: 1.65,
+    roughness: 0.2,
+    metalness: 0.5,
   });
 
   return {
     floor,
-    sand_floor,
+    snow_floor,
+    cyber_floor,
     concrete,
     metal_dark,
     metal_panel,
@@ -407,10 +402,12 @@ export function createMaterialBank(): MaterialBank {
     hazard,
     core_pillar,
     floor_deck,
-    sandstone,
-    sand_plaster,
-    wood_crate,
-    wood_door,
+    snow_rock,
+    arctic_wall,
+    ice_block,
+    cyber_wall,
+    neon_pink,
+    neon_cyan,
     gunMetal,
     gunAccent,
     gunCarbon,
@@ -458,33 +455,49 @@ export function createSciFiEnvironment(renderer: THREE.WebGLRenderer): THREE.Tex
 }
 
 /**
- * 构建烈日沙漠 HDRI 环境反射贴图（暖金阳光 + 晴蓝天空反射，让枪械金属在沙漠灰中闪耀暖光）
+ * 极地冰原 HDRI 环境反射贴图
  */
-export function createDesertEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+export function createArcticEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x9ec6e8);
-
-  // 炙热太阳光球
+  envScene.background = new THREE.Color(0x8db9e0);
   const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(4, 16, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(6.0, 5.2, 3.6) })
+    new THREE.SphereGeometry(5, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(5.5, 5.8, 6.2) })
   );
-  sun.position.set(16, 18, 12);
+  sun.position.set(16, 20, 14);
   envScene.add(sun);
-
-  // 底部暖沙反光面
-  const ground = new THREE.Mesh(
+  const snowBounce = new THREE.Mesh(
     new THREE.PlaneGeometry(50, 50),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.1, 0.75), side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.6, 1.8), side: THREE.DoubleSide })
   );
-  ground.position.set(0, -10, 0);
-  ground.rotation.x = -Math.PI / 2;
-  envScene.add(ground);
-
-  const renderTarget = pmrem.fromScene(envScene, 0.04);
+  snowBounce.position.set(0, -10, 0);
+  snowBounce.rotation.x = -Math.PI / 2;
+  envScene.add(snowBounce);
+  const rt = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
-  return renderTarget.texture;
+  return rt.texture;
+}
+
+/**
+ * 霓虹赛博雨夜 HDRI 环境反射贴图（品红 + 青蓝双色霓虹反光）
+ */
+export function createCyberEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0b0818);
+  const panelGeo = new THREE.PlaneGeometry(24, 10);
+  const pink = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 0.4, 2.5), side: THREE.DoubleSide }));
+  pink.position.set(-18, 6, 0);
+  pink.rotation.y = Math.PI / 2;
+  envScene.add(pink);
+  const cyan = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 3.8, 4.8), side: THREE.DoubleSide }));
+  cyan.position.set(18, 6, 0);
+  cyan.rotation.y = -Math.PI / 2;
+  envScene.add(cyan);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return rt.texture;
 }

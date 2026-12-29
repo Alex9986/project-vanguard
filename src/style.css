@@ -103,6 +103,57 @@ body,
   box-shadow: 0 0 10px #b794ff;
 }
 
+/* M4A1 高清全息红点瞄准镜（镜内完全清晰锐利，零模糊） */
+#m4a1-optic {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  z-index: 12;
+  background: radial-gradient(circle, transparent 22%, rgba(4, 8, 14, 0.34) 36%, rgba(4, 8, 14, 0.62) 100%);
+}
+
+#m4a1-optic.active {
+  display: block;
+}
+
+.rd-housing {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34vh;
+  height: 34vh;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 10px solid #161b22;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 59, 88, 0.32),
+    0 0 0 2px rgba(255, 255, 255, 0.14),
+    0 0 36px rgba(0, 0, 0, 0.72);
+}
+
+.rd-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ff2233;
+  box-shadow: 0 0 8px #ff2233, 0 0 16px rgba(255, 34, 51, 0.85);
+}
+
+.rd-tick {
+  position: absolute;
+  background: rgba(255, 55, 75, 0.68);
+}
+
+.rd-t { width: 2px; height: 14px; top: 18px; left: calc(50% - 1px); }
+.rd-b { width: 2px; height: 14px; bottom: 18px; left: calc(50% - 1px); }
+.rd-l { height: 2px; width: 14px; left: 18px; top: calc(50% - 1px); }
+.rd-r { height: 2px; width: 14px; right: 18px; top: calc(50% - 1px); }
+
 /* ===== 局内 HUD ===== */
 #hud {
   position: fixed;
@@ -821,13 +872,13 @@ body,
 
 .map-picker {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .map-btn {
-  padding: 10px 13px;
+  padding: 9px 10px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #eaf2ff;
@@ -838,17 +889,17 @@ body,
 
 .map-btn .m-tag {
   display: block;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: 0.15em;
-  opacity: 0.55;
+  letter-spacing: 0.1em;
+  opacity: 0.6;
   margin-bottom: 2px;
 }
 
 .map-btn .m-name {
   display: block;
   font-weight: 900;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .map-btn .m-sub {
@@ -856,10 +907,16 @@ body,
   opacity: 0.72;
 }
 
-.map-btn.dust2.active {
-  background: rgba(235, 168, 66, 0.22);
-  border-color: #f0b44c;
-  box-shadow: inset 0 0 18px rgba(235, 168, 66, 0.22);
+.map-btn.frostbite.active {
+  background: rgba(125, 211, 252, 0.22);
+  border-color: #7dd3fc;
+  box-shadow: inset 0 0 18px rgba(125, 211, 252, 0.22);
+}
+
+.map-btn.neoncity.active {
+  background: rgba(255, 42, 133, 0.22);
+  border-color: #ff2a85;
+  box-shadow: inset 0 0 18px rgba(255, 42, 133, 0.22);
 }
 
 .map-btn.orbital.active {
