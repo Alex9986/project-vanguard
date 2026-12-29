@@ -927,6 +927,23 @@ export class SoundEngine {
     osc.stop(now + 0.68);
   }
 
+  /** 半藏拉满 100% 弓弦的清脆充能确认提示音 */
+  public playBowFullCharge(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1320, now);
+    osc.frequency.exponentialRampToValueAtTime(1980, now + 0.09);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
   /** 半藏松弦破风射箭音（随蓄力程度增强穿透力） */
   public playBowRelease(charge: number): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;

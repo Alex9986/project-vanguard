@@ -14,8 +14,9 @@ export interface WeaponViewModel {
   boltRestX?: number;
   drumNode?: THREE.Object3D;
   arrowNode?: THREE.Object3D;
-  bowStringTop?: THREE.Object3D;
-  bowStringBot?: THREE.Object3D;
+  bowStringLine?: THREE.Line;
+  bowStringPositions?: Float32Array;
+  bowTipGlow?: THREE.Mesh;
 }
 
 const gltfLoader = new GLTFLoader();
@@ -198,45 +199,76 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
       }
     );
   } else if (weaponId === 'bow') {
-    // ===== STORM BOW 半藏式科幻复合战弓（倾斜持弓 + 发光能量弦 + 可蓄力后拉的发光箭矢） =====
+    // ===== STORM BOW 半藏式流线型反曲复合战弓（TubeGeometry 弧形弓臂 + 真实动态 V 字弓弦 + 搭箭动画） =====
     const bowRig = new THREE.Group();
-    // 半藏经典微斜持弓角（左侧握弓、右手拉弦）
-    bowRig.rotation.z = 0.32;
+    // 半藏标志性 42° 侧倾举弓，视野中心完全开阔
+    bowRig.rotation.z = 0.68;
     root.add(bowRig);
 
-    // 弓把（Riser）
-    addPart(bowRig, new THREE.BoxGeometry(0.028, 0.24, 0.048), bodyMat, 0, 0, -0.34);
-    // 上下弧形碳纤维弓臂（Limbs）+ 青蓝发光龙纹灯带
-    addPart(bowRig, new THREE.BoxGeometry(0.022, 0.24, 0.032), gripMat, 0, 0.21, -0.29, -0.35);
-    addPart(bowRig, new THREE.BoxGeometry(0.022, 0.24, 0.032), gripMat, 0, -0.21, -0.29, 0.35);
-    addPart(bowRig, new THREE.BoxGeometry(0.026, 0.16, 0.014), glowMat, 0, 0.2, -0.31, -0.35);
-    addPart(bowRig, new THREE.BoxGeometry(0.026, 0.16, 0.014), glowMat, 0, -0.2, -0.31, 0.35);
-    // 弓臂末端滑轮（Cams）
-    addPart(bowRig, new THREE.CylinderGeometry(0.028, 0.028, 0.016, 12), trimMat, 0, 0.33, -0.23, 0, 0, Math.PI / 2);
-    addPart(bowRig, new THREE.CylinderGeometry(0.028, 0.028, 0.016, 12), trimMat, 0, -0.33, -0.23, 0, 0, Math.PI / 2);
-    // 发光能量弓弦（上下两段，蓄力时拉成折线）
-    const stringMat = new THREE.MeshBasicMaterial({ color: 0x6ef7ff });
-    vm.bowStringTop = addPart(bowRig, new THREE.CylinderGeometry(0.0025, 0.0025, 0.33, 6), stringMat, 0, 0.165, -0.22);
-    vm.bowStringBot = addPart(bowRig, new THREE.CylinderGeometry(0.0025, 0.0025, 0.33, 6), stringMat, 0, -0.165, -0.22);
+    // 1. 镂空战术弓把 (Riser) + 发光瞄具窗
+    addPart(bowRig, new THREE.BoxGeometry(0.032, 0.22, 0.052), bodyMat, 0, 0, -0.36);
+    addPart(bowRig, new THREE.BoxGeometry(0.018, 0.14, 0.02), gripMat, 0, -0.02, -0.33);
+    addPart(bowRig, new THREE.TorusGeometry(0.026, 0.004, 8, 20), glowMat, 0.03, 0.04, -0.38);
 
-    // 碳纤维箭矢 + 发光青蓝龙魂箭头（蓄力时沿 +Z 真实向后拉动！）
+    // 2. 流线型反曲弓臂 (CatmullRomCurve3 + TubeGeometry，告别方块感！)
+    const upperCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.1, -0.36),
+      new THREE.Vector3(0, 0.24, -0.33),
+      new THREE.Vector3(0, 0.36, -0.26),
+      new THREE.Vector3(0, 0.44, -0.29),
+    ]);
+    const lowerCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.1, -0.36),
+      new THREE.Vector3(0, -0.24, -0.33),
+      new THREE.Vector3(0, -0.36, -0.26),
+      new THREE.Vector3(0, -0.44, -0.29),
+    ]);
+    bowRig.add(new THREE.Mesh(new THREE.TubeGeometry(upperCurve, 18, 0.014, 8, false), gripMat));
+    bowRig.add(new THREE.Mesh(new THREE.TubeGeometry(lowerCurve, 18, 0.014, 8, false), gripMat));
+    // 弓臂青蓝发光龙魂能量脊
+    bowRig.add(new THREE.Mesh(new THREE.TubeGeometry(upperCurve, 14, 0.006, 6, false), glowMat));
+    bowRig.add(new THREE.Mesh(new THREE.TubeGeometry(lowerCurve, 14, 0.006, 6, false), glowMat));
+
+    // 3. 上下双复合滑轮 (Cams)
+    addPart(bowRig, new THREE.CylinderGeometry(0.032, 0.032, 0.014, 16), trimMat, 0, 0.44, -0.29, 0, 0, Math.PI / 2);
+    addPart(bowRig, new THREE.CylinderGeometry(0.032, 0.032, 0.014, 16), trimMat, 0, -0.44, -0.29, 0, 0, Math.PI / 2);
+
+    // 4. 真实动态 3 顶点能量弓弦（上滑轮 -> 箭尾扣点 -> 下滑轮，100% 物理联动绝不脱节！）
+    const strPos = new Float32Array([
+      0, 0.44, -0.29,
+      0.025, 0.02, -0.29,
+      0, -0.44, -0.29,
+    ]);
+    const strGeo = new THREE.BufferGeometry();
+    strGeo.setAttribute('position', new THREE.BufferAttribute(strPos, 3));
+    const strLine = new THREE.Line(strGeo, new THREE.LineBasicMaterial({ color: 0x7df9ff }));
+    bowRig.add(strLine);
+    vm.bowStringLine = strLine;
+    vm.bowStringPositions = strPos;
+
+    // 5. 高精碳纤维箭矢 + 发光能量箭头 + 三片青蓝箭羽
     const arrowGroup = new THREE.Group();
-    arrowGroup.position.set(0.02, 0.01, -0.32);
-    addPart(arrowGroup, new THREE.CylinderGeometry(0.0045, 0.0045, 0.56, 8), trimMat, 0, 0, 0, Math.PI / 2);
-    addPart(arrowGroup, new THREE.ConeGeometry(0.013, 0.055, 4), glowMat, 0, 0, -0.3, -Math.PI / 2);
-    // 发光箭羽
-    addPart(arrowGroup, new THREE.BoxGeometry(0.028, 0.003, 0.065), glowMat, 0, 0, 0.24);
-    addPart(arrowGroup, new THREE.BoxGeometry(0.003, 0.028, 0.065), glowMat, 0, 0, 0.24);
+    arrowGroup.position.set(0.025, 0.02, -0.34);
+    addPart(arrowGroup, new THREE.CylinderGeometry(0.005, 0.005, 0.62, 8), trimMat, 0, 0, 0, Math.PI / 2);
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff });
+    vm.bowTipGlow = addPart(arrowGroup, new THREE.ConeGeometry(0.016, 0.075, 4), tipMat, 0, 0, -0.33, -Math.PI / 2);
+    // 三片羽翼
+    for (let f = 0; f < 3; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.003, 0.08), glowMat);
+      fin.position.set(0, 0, 0.25);
+      fin.rotation.z = (f * Math.PI * 2) / 3;
+      arrowGroup.add(fin);
+    }
     bowRig.add(arrowGroup);
     vm.arrowNode = arrowGroup;
 
     // 左手持弓护腕
-    addPart(bowRig, new THREE.BoxGeometry(0.068, 0.058, 0.22), sleeveMat, -0.04, -0.08, -0.22, 0.18, -0.2, 0);
+    addPart(bowRig, new THREE.BoxGeometry(0.065, 0.056, 0.24), sleeveMat, -0.02, -0.06, -0.24, 0.12, -0.15, 0);
 
-    muzzleZ = -0.62;
-    muzzleY = 0.01;
-    hipPos = new THREE.Vector3(0.22, -0.18, -0.38);
-    adsPos = new THREE.Vector3(0.08, -0.12, -0.34);
+    muzzleZ = -0.68;
+    muzzleY = 0.02;
+    hipPos = new THREE.Vector3(0.24, -0.16, -0.38);
+    adsPos = new THREE.Vector3(0.11, -0.11, -0.34);
   } else if (weaponId === 'launcher') {
     // ===== M32-R 狂鼠式转轮榴弹发射器（大口径炮管 + 6孔旋转转轮弹鼓 + 废土警戒涂装） =====
     const drumGroup = new THREE.Group();

@@ -659,9 +659,9 @@ function updateArrows(room: RoomState, dt: number, now: number): void {
         const cy = prev.y + dir.y * proj;
         const cz = prev.z + dir.z * proj;
         const horizDist = Math.hypot(cx - p.x, cz - p.z);
-        if (horizDist < 0.62 && cy >= p.y && cy <= p.y + 1.95) {
+        if (horizDist < 0.86 && cy >= p.y && cy <= p.y + 2.0) {
           hitVictim = p;
-          isHead = cy >= p.y + 1.42;
+          isHead = cy >= p.y + 1.4;
           hitPos = { x: cx, y: cy, z: cz };
           break;
         }

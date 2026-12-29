@@ -54,6 +54,15 @@ interface ExplosionFx {
   maxScale: number;
 }
 
+interface LocalArrowFx {
+  mesh: THREE.Group;
+  trailLine: THREE.Line;
+  trailPoints: THREE.Vector3[];
+  vel: THREE.Vector3;
+  stuck: boolean;
+  expiresAt: number;
+}
+
 interface GrenadeEntity {
   mesh: THREE.Mesh;
   targetPos: THREE.Vector3;
@@ -101,6 +110,9 @@ class VanguardGame {
   // 半藏风暴弓蓄力状态
   private bowCharging = false;
   private bowCharge = 0; // 0..1
+  private bowFullNotified = false;
+  private bowNockUntil = 0; // 射出后 0.28s 搭新箭动画
+  private localArrows: LocalArrowFx[] = [];
   private mats!: MaterialBank;
   private nightEnv!: THREE.Texture;
   private arcticEnv!: THREE.Texture;
@@ -711,9 +723,10 @@ class VanguardGame {
       if (e.button === 0) {
         if (this.currentWeapon === 'bow') {
           // 半藏风暴弓：按住左键拉弓蓄力瞄准！
-          if (!this.bowCharging) {
+          if (!this.bowCharging && performance.now() >= this.bowNockUntil) {
             this.bowCharging = true;
             this.bowCharge = 0;
+            this.bowFullNotified = false;
             this.sound.playBowDraw();
           }
         } else {
@@ -892,17 +905,70 @@ class VanguardGame {
     const charge = Math.max(0.12, this.bowCharge);
     this.bowCharging = false;
     this.bowCharge = 0;
+    this.bowFullNotified = false;
+    this.bowNockUntil = performance.now() + 280;
     this.sound.playBowRelease(charge);
-    this.recoilKickZ = 0.055;
-    this.pitch = Math.min(Math.PI * 0.47, this.pitch + 0.015 * charge);
+    this.recoilKickZ = 0.065;
+    this.pitch = Math.min(Math.PI * 0.47, this.pitch + 0.016 * charge);
 
     const originVec = this.camera.position.clone();
     const dirVec = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const rightVec = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+
+    // 零延迟本地实体 3D 箭矢 + 青蓝龙魂拖尾（不再等服务端 50ms 快照！）
+    const startPos = originVec
+      .clone()
+      .addScaledVector(dirVec, 0.75)
+      .addScaledVector(rightVec, 0.08)
+      .addScaledVector(upVec, -0.05);
+    const speed = 28 + charge * 46;
+    const vel = dirVec.clone().multiplyScalar(speed);
+    vel.y += (1 - charge) * 1.5;
+    this.spawnLocalArrowFx(startPos, vel);
+
     this.sendWs({
       type: 'shootArrow',
       origin: { x: originVec.x, y: originVec.y, z: originVec.z },
       dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
       charge,
+    });
+  }
+
+  private spawnLocalArrowFx(startPos: THREE.Vector3, vel: THREE.Vector3): void {
+    const grp = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 0.95, 6),
+      new THREE.MeshBasicMaterial({ color: 0xe6fbff })
+    );
+    shaft.rotation.x = Math.PI / 2;
+    grp.add(shaft);
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.032, 0.14, 4),
+      new THREE.MeshBasicMaterial({ color: 0x38e8ff })
+    );
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.5;
+    grp.add(tip);
+    grp.position.copy(startPos);
+    grp.lookAt(startPos.clone().add(vel));
+    this.scene.add(grp);
+
+    const pts = [startPos.clone(), startPos.clone()];
+    const trailGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const trailLine = new THREE.Line(
+      trailGeo,
+      new THREE.LineBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.82 })
+    );
+    this.scene.add(trailLine);
+
+    this.localArrows.push({
+      mesh: grp,
+      trailLine,
+      trailPoints: pts,
+      vel,
+      stuck: false,
+      expiresAt: performance.now() + 5500,
     });
   }
 
@@ -1970,12 +2036,17 @@ class VanguardGame {
     );
     this.camera.rotation.set(this.pitch + sniperSwayPitch, this.yaw + sniperSwayYaw, this.cameraRoll, 'YXZ');
 
-    // 半藏风暴弓蓄力进度更新（按住左键 0.72 秒拉满 100%）
+    // 半藏风暴弓蓄力进度更新（按住左键 0.72 秒拉满 100%，满蓄力清脆提示音）
     if (this.currentWeapon === 'bow' && this.bowCharging) {
       this.bowCharge = Math.min(1, this.bowCharge + dt / 0.72);
+      if (this.bowCharge >= 1 && !this.bowFullNotified) {
+        this.bowFullNotified = true;
+        this.sound.playBowFullCharge();
+      }
     } else if (this.currentWeapon !== 'bow') {
       this.bowCharging = false;
       this.bowCharge = 0;
+      this.bowFullNotified = false;
     }
     const showBowHud = this.currentWeapon === 'bow';
     this.el.bowChargeWrap.classList.toggle('hidden', !showBowHud);
@@ -2066,15 +2137,22 @@ class VanguardGame {
         vm.boltNode.position.x = vm.boltRestX - boltTravel;
       }
 
-      // 半藏风暴弓：箭矢随蓄力向后拉满 + 能量弓弦后拉张力动画！
+      // 半藏风暴弓：真实动态 V 字能量弓弦 + 搭箭动画 + 满蓄力耀眼青白电光！
       if (this.currentWeapon === 'bow' && vm.arrowNode) {
-        const pull = this.bowCharge * 0.22;
-        vm.arrowNode.position.z = -0.32 + pull;
-        if (vm.bowStringTop && vm.bowStringBot) {
-          vm.bowStringTop.position.z = -0.22 + pull * 0.5;
-          vm.bowStringTop.rotation.x = pull * 1.4;
-          vm.bowStringBot.position.z = -0.22 + pull * 0.5;
-          vm.bowStringBot.rotation.x = -pull * 1.4;
+        const nocking = now < this.bowNockUntil;
+        vm.arrowNode.visible = !nocking;
+        const pull = nocking ? 0 : this.bowCharge * 0.24;
+        vm.arrowNode.position.z = -0.34 + pull;
+        if (vm.bowTipGlow) {
+          (vm.bowTipGlow.material as THREE.MeshBasicMaterial).color.setHex(
+            this.bowCharge >= 0.99 ? 0xffffff : 0x38e8ff
+          );
+          vm.bowTipGlow.scale.setScalar(1 + this.bowCharge * 0.45);
+        }
+        if (vm.bowStringLine && vm.bowStringPositions) {
+          // 中点严格锁死在箭尾 (x=0.025, y=0.02, z=-0.29 + pull)
+          vm.bowStringPositions[5] = -0.29 + pull;
+          (vm.bowStringLine.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
         }
       }
     }
@@ -2188,6 +2266,43 @@ class VanguardGame {
     }
     for (const ent of this.arrowMeshes.values()) {
       ent.mesh.position.lerp(ent.targetPos, Math.min(1, dt * 26));
+    }
+
+    // 步进本地零延迟实体飞行箭矢 + 青蓝龙魂拖尾 + 扎墙滞留效果
+    for (let i = this.localArrows.length - 1; i >= 0; i--) {
+      const ar = this.localArrows[i];
+      if (now >= ar.expiresAt) {
+        this.scene.remove(ar.mesh);
+        this.scene.remove(ar.trailLine);
+        ar.trailLine.geometry.dispose();
+        (ar.trailLine.material as THREE.Material).dispose();
+        this.localArrows.splice(i, 1);
+        continue;
+      }
+      if (!ar.stuck) {
+        const prev = ar.mesh.position.clone();
+        ar.vel.y -= 15.5 * dt;
+        const step = ar.vel.clone().multiplyScalar(dt);
+        const len = step.length();
+        if (len > 0.001) {
+          const dir = step.clone().divideScalar(len);
+          const hit = raycastMap(prev, dir, len, this.myMap);
+          if (hit.hit) {
+            ar.mesh.position.set(hit.point.x, hit.point.y, hit.point.z);
+            ar.stuck = true;
+            this.spawnSparks(hit.point, 0x38e8ff, 8);
+          } else {
+            ar.mesh.position.add(step);
+            ar.mesh.lookAt(ar.mesh.position.clone().add(ar.vel));
+          }
+          ar.trailPoints.push(ar.mesh.position.clone());
+          if (ar.trailPoints.length > 14) ar.trailPoints.shift();
+          ar.trailLine.geometry.setFromPoints(ar.trailPoints);
+        }
+      } else {
+        const mat = ar.trailLine.material as THREE.LineBasicMaterial;
+        mat.opacity = Math.max(0, mat.opacity - dt * 1.8);
+      }
     }
 
     // 烟雾膨胀翻滚动画 + 检测玩家是否身处烟雾内部
