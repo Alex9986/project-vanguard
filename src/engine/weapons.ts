@@ -91,27 +91,60 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
     adsPos,
   };
 
-  if (weaponId === 'ak47' || weaponId === 'm4a1') {
-    const modelUrl = weaponId === 'ak47' ? '/models/ak47.glb' : '/models/m4a1.glb';
-    const scale = 1.25;
-    muzzleZ = weaponId === 'ak47' ? -0.7 : -0.66;
-    muzzleY = weaponId === 'ak47' ? 0.015 : 0.03;
-    hipPos = weaponId === 'ak47' ? new THREE.Vector3(0.23, -0.21, -0.46) : new THREE.Vector3(0.23, -0.22, -0.44);
-    // 开镜精确对齐 AK-47 机械准星 / M4A1 光学瞄准镜中心
-    adsPos = weaponId === 'ak47' ? new THREE.Vector3(0, -0.072, -0.34) : new THREE.Vector3(0, -0.118, -0.28);
+  if (weaponId === 'ak47' || weaponId === 'm4a1' || weaponId === 'an94' || weaponId === 'awm') {
+    const modelUrl = `/models/${weaponId}.glb`;
+    const scale = weaponId === 'awm' ? 1.05 : 1.25;
+    muzzleZ = weaponId === 'awm' ? -0.86 : weaponId === 'ak47' ? -0.7 : -0.66;
+    muzzleY = weaponId === 'awm' ? 0.02 : weaponId === 'm4a1' ? 0.03 : 0.015;
+    hipPos =
+      weaponId === 'awm'
+        ? new THREE.Vector3(0.24, -0.22, -0.45)
+        : weaponId === 'an94'
+        ? new THREE.Vector3(0.23, -0.22, -0.45)
+        : weaponId === 'ak47'
+        ? new THREE.Vector3(0.23, -0.21, -0.46)
+        : new THREE.Vector3(0.23, -0.22, -0.44);
+    adsPos =
+      weaponId === 'awm'
+        ? new THREE.Vector3(0, -0.095, -0.24)
+        : weaponId === 'an94'
+        ? new THREE.Vector3(0, -0.088, -0.32)
+        : weaponId === 'ak47'
+        ? new THREE.Vector3(0, -0.072, -0.34)
+        : new THREE.Vector3(0, -0.118, -0.28);
 
     const modelHolder = new THREE.Group();
-    // Blender +X 枪口 -> 绕 Y 轴逆时针转 90° 朝向 Three.js 正前方 -Z，抛壳窗自动朝右侧 +X
     modelHolder.rotation.y = Math.PI / 2;
     modelHolder.scale.setScalar(scale);
     root.add(modelHolder);
+
+    const awmOliveMat = new THREE.MeshStandardMaterial({
+      color: 0x3f4f3c,
+      roughness: 0.62,
+      metalness: 0.16,
+    });
+    const an94PolyMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2129,
+      roughness: 0.56,
+      metalness: 0.28,
+    });
 
     gltfLoader.load(
       modelUrl,
       (gltf) => {
         const sceneObj = gltf.scene;
         sceneObj.traverse((child) => {
-          if (child.name === 'AK_Bolt_Carrier_Root' || child.name === 'Bolt_Carrier_Body' || child.name === 'Bolt_Carrier') {
+          if (child.name.includes('BrakeJet')) {
+            child.visible = false;
+            return;
+          }
+          if (
+            child.name === 'AK_Bolt_Carrier_Root' ||
+            child.name === 'Bolt_Carrier_Body' ||
+            child.name === 'Bolt_Carrier' ||
+            child.name === 'AN94_Bolt_Carrier' ||
+            child.name === 'AWM_Bolt_Root'
+          ) {
             if (!vm.boltNode) {
               vm.boltNode = child;
               vm.boltRestX = child.position.x;
@@ -121,18 +154,20 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
             const mesh = child as THREE.Mesh;
             mesh.frustumCulled = false;
             const n = mesh.name;
-            // 修复 Blender 程序化节点导出 GLB 时回退为白色的木质/镜片/枪机材质，提升 3A 军工 PBR 质感
             if (weaponId === 'ak47' && (n.includes('Wood') || n.includes('Buttstock') || n.includes('Pistol_Grip'))) {
               mesh.material = getWalnutWoodMat();
-            } else if (n.includes('Optic_Lens')) {
-              // 让 M4A1 光学镜片极度通透不发糊，并在镜筒中加真实发光红点
+            } else if (weaponId === 'awm' && (n.includes('Chassis') || n.includes('Stock'))) {
+              mesh.material = awmOliveMat;
+            } else if (weaponId === 'an94' && (n.includes('Chassis') || n.includes('Handguard') || n.includes('Stock') || n.includes('Pistol_Grip'))) {
+              mesh.material = an94PolyMat;
+            } else if (n.includes('Optic_Lens') || n.includes('Scope_Lens')) {
               mesh.material = new THREE.MeshBasicMaterial({
                 color: 0x38d9ff,
                 transparent: true,
                 opacity: 0.08,
                 depthWrite: false,
               });
-            } else if (n.includes('Bolt_Carrier') || n.includes('Charging_Handle')) {
+            } else if (n.includes('Bolt') || n.includes('Charging_Handle')) {
               mesh.material = new THREE.MeshStandardMaterial({
                 color: 0x8d97a6,
                 roughness: 0.24,
@@ -141,7 +176,6 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
             } else {
               const m = mesh.material as THREE.MeshStandardMaterial;
               if (m && m.isMeshStandardMaterial) {
-                // 如果导出后材质接近纯白（程序化节点丢失），自动替换为军工枪钢材质
                 if (m.color && m.color.r > 0.78 && m.color.g > 0.78 && m.color.b > 0.78) {
                   mesh.material = mats.gunMetal;
                 } else {
@@ -174,19 +208,6 @@ export function buildWeaponViewModel(weaponId: WeaponId, mats: MaterialBank): We
     muzzleZ = -0.52;
     hipPos = new THREE.Vector3(0.22, -0.22, -0.4);
     adsPos = new THREE.Vector3(0, -0.088, -0.26);
-  } else if (weaponId === 'k88') {
-    addPart(root, new THREE.BoxGeometry(0.07, 0.095, 0.48), bodyMat, 0, 0, -0.14);
-    addPart(root, new THREE.BoxGeometry(0.046, 0.022, 0.56), trimMat, 0, 0.032, -0.58);
-    addPart(root, new THREE.BoxGeometry(0.046, 0.022, 0.56), trimMat, 0, -0.022, -0.58);
-    addPart(root, new THREE.BoxGeometry(0.016, 0.018, 0.54), glowMat, 0, 0.005, -0.56);
-    addPart(root, new THREE.BoxGeometry(0.046, 0.15, 0.11), gripMat, 0, -0.1, -0.12);
-    addPart(root, new THREE.CylinderGeometry(0.026, 0.024, 0.28, 16), bodyMat, 0, 0.092, -0.12, Math.PI / 2);
-    addPart(root, new THREE.CylinderGeometry(0.032, 0.026, 0.06, 16), trimMat, 0, 0.092, -0.28, Math.PI / 2);
-    addPart(root, new THREE.BoxGeometry(0.075, 0.065, 0.26), sleeveMat, -0.09, -0.09, -0.28, 0.2, -0.35, 0.2);
-
-    muzzleZ = -0.88;
-    hipPos = new THREE.Vector3(0.26, -0.24, -0.46);
-    adsPos = new THREE.Vector3(0, -0.092, -0.22);
   } else {
     addPart(root, new THREE.BoxGeometry(0.042, 0.056, 0.24), bodyMat, 0, 0.01, -0.08);
     addPart(root, new THREE.BoxGeometry(0.046, 0.034, 0.23), trimMat, 0, 0.032, -0.08);

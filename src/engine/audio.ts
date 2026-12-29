@@ -188,31 +188,33 @@ export class SoundEngine {
       const shaper = this.ctx.createWaveShaper();
       shaper.curve = this.shaperCurve as unknown as Float32Array<ArrayBuffer>;
       shotBus.connect(shaper);
-      this.routeSpatial(shaper, pan, weapon === 'k88' ? 0.55 : 0.3, distance);
+      this.routeSpatial(shaper, pan, weapon === 'awm' ? 0.65 : 0.3, distance);
     } else {
-      this.routeSpatial(shotBus, pan, weapon === 'k88' ? 0.65 : 0.42, distance);
+      this.routeSpatial(shotBus, pan, weapon === 'awm' ? 0.72 : 0.42, distance);
     }
 
     // --- 第 1 层：超低频胸腔冲击 (Sub-Bass Kick) ---
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
-    sub.type = weapon === 'k88' ? 'sawtooth' : 'triangle';
+    sub.type = weapon === 'awm' ? 'sawtooth' : 'triangle';
     const subStart =
-      (weapon === 'k88'
-        ? 195
+      (weapon === 'awm'
+        ? 175
         : weapon === 'ak47'
         ? 132
+        : weapon === 'an94'
+        ? 155
         : weapon === 'm4a1'
         ? 162
         : weapon === 'vx9'
         ? 150
         : 175) * jitter;
-    const subEnd = weapon === 'k88' ? 28 : weapon === 'ak47' ? 32 : 38;
-    const subDur = weapon === 'k88' ? 0.28 : weapon === 'ak47' ? 0.175 : weapon === 'vx9' ? 0.085 : 0.13;
+    const subEnd = weapon === 'awm' ? 24 : weapon === 'ak47' ? 32 : 38;
+    const subDur = weapon === 'awm' ? 0.36 : weapon === 'ak47' ? 0.175 : weapon === 'vx9' ? 0.085 : 0.13;
 
     sub.frequency.setValueAtTime(subStart, now);
     sub.frequency.exponentialRampToValueAtTime(subEnd, now + subDur);
-    subGain.gain.setValueAtTime(weapon === 'k88' ? 0.92 : weapon === 'ak47' ? 0.88 : 0.72, now);
+    subGain.gain.setValueAtTime(weapon === 'awm' ? 0.98 : weapon === 'ak47' ? 0.88 : 0.72, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
     sub.connect(subGain);
     subGain.connect(shotBus);
@@ -226,13 +228,13 @@ export class SoundEngine {
     crackHp.type = 'highpass';
     crackHp.frequency.value = weapon === 'vx9' ? 2600 : 1800;
     const crackGain = this.ctx.createGain();
-    crackGain.gain.setValueAtTime(weapon === 'k88' ? 0.85 : 0.62, now);
-    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+    crackGain.gain.setValueAtTime(weapon === 'awm' ? 0.95 : 0.62, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
     crack.connect(crackHp);
     crackHp.connect(crackGain);
     crackGain.connect(shotBus);
     crack.start(now, Math.random() * 0.5);
-    crack.stop(now + 0.03);
+    crack.stop(now + 0.032);
 
     // --- 第 3 层：火药爆燃主体与尾音 (Body + Tail) ---
     const body = this.ctx.createBufferSource();
@@ -240,22 +242,24 @@ export class SoundEngine {
     const bodyFilter = this.ctx.createBiquadFilter();
     bodyFilter.type = 'bandpass';
     const bodyFreq =
-      (weapon === 'k88'
-        ? 1200
+      (weapon === 'awm'
+        ? 980
         : weapon === 'ak47'
         ? 1080
+        : weapon === 'an94'
+        ? 1520
         : weapon === 'm4a1'
         ? 1720
         : weapon === 'vx9'
         ? 2250
         : 1900) * jitter;
     bodyFilter.frequency.setValueAtTime(bodyFreq, now);
-    bodyFilter.frequency.exponentialRampToValueAtTime(bodyFreq * 0.42, now + (weapon === 'k88' ? 0.38 : 0.18));
-    bodyFilter.Q.value = weapon === 'k88' ? 0.55 : weapon === 'ak47' ? 0.72 : 0.88;
+    bodyFilter.frequency.exponentialRampToValueAtTime(bodyFreq * 0.38, now + (weapon === 'awm' ? 0.48 : 0.18));
+    bodyFilter.Q.value = weapon === 'awm' ? 0.5 : weapon === 'ak47' ? 0.72 : 0.88;
 
     const bodyGain = this.ctx.createGain();
-    const tailDur = weapon === 'k88' ? 0.44 : weapon === 'ak47' ? 0.25 : weapon === 'vx9' ? 0.11 : weapon === 'p22' ? 0.15 : 0.19;
-    bodyGain.gain.setValueAtTime(weapon === 'k88' ? 0.88 : weapon === 'ak47' ? 0.8 : 0.65, now);
+    const tailDur = weapon === 'awm' ? 0.56 : weapon === 'ak47' ? 0.25 : weapon === 'vx9' ? 0.11 : weapon === 'p22' ? 0.15 : 0.19;
+    bodyGain.gain.setValueAtTime(weapon === 'awm' ? 0.95 : weapon === 'ak47' ? 0.8 : 0.65, now);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + tailDur);
     body.connect(bodyFilter);
     bodyFilter.connect(bodyGain);
@@ -263,23 +267,39 @@ export class SoundEngine {
     body.start(now, Math.random() * 0.8);
     body.stop(now + tailDur + 0.03);
 
-    // --- 第 4 层：科幻电磁谐波 / 机械枪机撞击 (Mech / Rail) ---
+    // --- 第 4 层：机械枪机撞击 / AWM 延迟拉栓上膛音 ---
     if (isLocal) {
       const mech = this.ctx.createOscillator();
       const mechGain = this.ctx.createGain();
-      mech.type = weapon === 'k88' ? 'sawtooth' : 'square';
-      const mechStart = (weapon === 'k88' ? 2400 : weapon === 'ak47' ? 760 : weapon === 'm4a1' ? 1240 : 880) * jitter;
+      mech.type = 'square';
+      const mechStart = (weapon === 'awm' ? 680 : weapon === 'ak47' ? 760 : weapon === 'an94' ? 1480 : weapon === 'm4a1' ? 1240 : 880) * jitter;
       mech.frequency.setValueAtTime(mechStart, now + 0.012);
-      mech.frequency.exponentialRampToValueAtTime(weapon === 'k88' ? 320 : 210, now + (weapon === 'k88' ? 0.24 : 0.065));
-      mechGain.gain.setValueAtTime(weapon === 'k88' ? 0.26 : 0.1, now + 0.012);
-      mechGain.gain.exponentialRampToValueAtTime(0.001, now + (weapon === 'k88' ? 0.26 : 0.075));
+      mech.frequency.exponentialRampToValueAtTime(210, now + 0.07);
+      mechGain.gain.setValueAtTime(0.11, now + 0.012);
+      mechGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
       mech.connect(mechGain);
       mechGain.connect(shotBus);
       mech.start(now + 0.012);
-      mech.stop(now + (weapon === 'k88' ? 0.28 : 0.09));
+      mech.stop(now + 0.09);
 
-      // --- 第 5 层：弹壳落地清脆叮当声（本地玩家开火后 340ms 延迟触发） ---
-      if (weapon !== 'k88') {
+      if (weapon === 'awm') {
+        // AWM 开火 0.45s 后经典清脆拉栓退壳再推栓上膛机械音！
+        [0.45, 0.68].forEach((offset, i) => {
+          if (!this.ctx) return;
+          const t = now + offset;
+          const b = this.ctx.createOscillator();
+          const bg = this.ctx.createGain();
+          b.type = 'triangle';
+          b.frequency.setValueAtTime(i === 0 ? 920 : 1180, t);
+          b.frequency.exponentialRampToValueAtTime(340, t + 0.07);
+          bg.gain.setValueAtTime(0.16, t);
+          bg.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+          b.connect(bg);
+          this.routeSpatial(bg, 0.2, 0.18, 0);
+          b.start(t);
+          b.stop(t + 0.095);
+        });
+      } else {
         this.scheduleShellCasing(now + 0.32 + Math.random() * 0.16);
       }
     }

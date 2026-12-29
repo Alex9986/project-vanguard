@@ -151,7 +151,7 @@ function syncBots(room: RoomState): void {
     while (existing.length < targetBots) {
       const id = `bot_${team}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const spawn = pickSpawn(team, room.mapId);
-      const weapons: WeaponId[] = ['ak47', 'm4a1', 'vx9', 'k88'];
+      const weapons: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm'];
       const bot: ServerPlayer = {
         id,
         name: names[idx % names.length],
@@ -440,7 +440,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       if (!isBlockedXZ(nx, bot.z, room.mapId)) bot.x = nx;
       if (!isBlockedXZ(bot.x, nz, room.mapId)) bot.z = nz;
 
-      const fireInterval = bot.weapon === 'k88' ? 950 : 280;
+      const fireInterval = bot.weapon === 'awm' ? 1250 : 280;
       if (now - bot.lastShotAt > fireInterval + Math.random() * 140) {
         bot.lastShotAt = now;
         const spread = 0.085;

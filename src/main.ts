@@ -79,8 +79,8 @@ class VanguardGame {
 
   private viewModels: Partial<Record<WeaponId, WeaponViewModel>> = {};
   private currentWeapon: WeaponId = 'ak47';
-  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, vx9: 36, k88: 8, p22: 15 };
-  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, vx9: 180, k88: 48, p22: 90 };
+  private ammoMag: Record<WeaponId, number> = { ak47: 30, m4a1: 30, an94: 30, awm: 5, vx9: 36, p22: 15 };
+  private ammoReserve: Record<WeaponId, number> = { ak47: 120, m4a1: 150, an94: 150, awm: 35, vx9: 180, p22: 90 };
 
   // Local player state
   private myId = '';
@@ -525,9 +525,10 @@ class VanguardGame {
       }
       if (e.code === 'Digit1') this.switchWeapon('ak47');
       if (e.code === 'Digit2') this.switchWeapon('m4a1');
-      if (e.code === 'Digit3') this.switchWeapon('vx9');
-      if (e.code === 'Digit4') this.switchWeapon('k88');
-      if (e.code === 'Digit5') this.switchWeapon('p22');
+      if (e.code === 'Digit3') this.switchWeapon('an94');
+      if (e.code === 'Digit4') this.switchWeapon('awm');
+      if (e.code === 'Digit5') this.switchWeapon('vx9');
+      if (e.code === 'Digit6') this.switchWeapon('p22');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
       if (e.code === 'KeyG') this.triggerThrowGrenade();
@@ -640,7 +641,7 @@ class VanguardGame {
     const envTex = def.theme === 'arctic' ? this.arcticEnv : def.theme === 'cyber' ? this.cyberEnv : this.nightEnv;
     this.scene.environment = envTex;
     this.weaponScene.environment = envTex;
-    this.renderer.toneMappingExposure = def.theme === 'arctic' ? 1.06 : def.theme === 'cyber' ? 1.32 : 1.42;
+    this.renderer.toneMappingExposure = def.theme === 'arctic' ? 0.94 : def.theme === 'cyber' ? 1.32 : 1.42;
 
     this.arenaHandle = buildArenaScene(this.scene, this.mats, mapId);
     this.hardpointVisual = this.arenaHandle.hardpoint;
@@ -1490,7 +1491,7 @@ class VanguardGame {
       this.camera.updateProjectionMatrix();
     }
 
-    const useSniperScope = this.currentWeapon === 'k88' && this.adsBlend > 0.72;
+    const useSniperScope = this.currentWeapon === 'awm' && this.adsBlend > 0.72;
     const useM4Optic = this.currentWeapon === 'm4a1' && this.adsBlend > 0.62;
     this.el.sniperScope.classList.toggle('active', useSniperScope);
     this.el.m4a1Optic.classList.toggle('active', useM4Optic);

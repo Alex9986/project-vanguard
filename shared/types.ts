@@ -2,7 +2,7 @@ export type Team = 'blue' | 'red';
 
 export type MapId = 'frostbite' | 'neoncity' | 'orbital';
 
-export type WeaponId = 'ak47' | 'm4a1' | 'vx9' | 'k88' | 'p22';
+export type WeaponId = 'ak47' | 'm4a1' | 'an94' | 'awm' | 'vx9' | 'p22';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -78,9 +78,57 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     tracerColor: 0x38e8ff,
     accentColor: '#38e8ff',
   },
+  an94: {
+    id: 'an94',
+    slot: 2,
+    name: 'AN-94 ABAKAN',
+    shortName: 'AN-94',
+    category: 'rifle',
+    damage: 31,
+    headshotMult: 2.1,
+    rpm: 800,
+    magSize: 30,
+    reserveMax: 150,
+    reloadTime: 1.85,
+    automatic: true,
+    spreadHip: 0.015,
+    spreadAds: 0.0014,
+    recoilPitch: 0.012,
+    recoilYaw: 0.0038,
+    recoilKickZ: 0.048,
+    adsFov: 54,
+    adsSpeed: 13,
+    range: 220,
+    tracerColor: 0x6ef7c8,
+    accentColor: '#6ef7c8',
+  },
+  awm: {
+    id: 'awm',
+    slot: 3,
+    name: 'AWM .338 MAGNUM',
+    shortName: 'AWM',
+    category: 'dmr',
+    damage: 115,
+    headshotMult: 2.4,
+    rpm: 48,
+    magSize: 5,
+    reserveMax: 35,
+    reloadTime: 2.5,
+    automatic: false,
+    spreadHip: 0.055,
+    spreadAds: 0.0002,
+    recoilPitch: 0.068,
+    recoilYaw: 0.004,
+    recoilKickZ: 0.13,
+    adsFov: 20,
+    adsSpeed: 8.5,
+    range: 340,
+    tracerColor: 0xffe066,
+    accentColor: '#ffe066',
+  },
   vx9: {
     id: 'vx9',
-    slot: 2,
+    slot: 4,
     name: 'VX-9 VECTOR SMG',
     shortName: 'VX-9',
     category: 'smg',
@@ -102,33 +150,9 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     tracerColor: 0xffb347,
     accentColor: '#ffb347',
   },
-  k88: {
-    id: 'k88',
-    slot: 3,
-    name: 'K-88 RAIL DMR',
-    shortName: 'K-88',
-    category: 'dmr',
-    damage: 78,
-    headshotMult: 2.2,
-    rpm: 115,
-    magSize: 8,
-    reserveMax: 48,
-    reloadTime: 2.15,
-    automatic: false,
-    spreadHip: 0.042,
-    spreadAds: 0.0004,
-    recoilPitch: 0.048,
-    recoilYaw: 0.004,
-    recoilKickZ: 0.11,
-    adsFov: 28,
-    adsSpeed: 9,
-    range: 280,
-    tracerColor: 0x9b7dff,
-    accentColor: '#9b7dff',
-  },
   p22: {
     id: 'p22',
-    slot: 4,
+    slot: 5,
     name: 'P-22 TACTICAL PISTOL',
     shortName: 'P-22',
     category: 'pistol',
@@ -152,7 +176,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'vx9', 'k88', 'p22'];
+export const WEAPON_ORDER: WeaponId[] = ['ak47', 'm4a1', 'an94', 'awm', 'vx9', 'p22'];
 
 export interface Vec3 {
   x: number;
