@@ -301,6 +301,54 @@ function applyDamage(
   }
 }
 
+/**
+ * 检测子弹射线 (a -> b) 是否被敌方全息能量护盾拦截
+ */
+function findBlockingShield(
+  a: Vec3,
+  b: Vec3,
+  shooterTeam: Team,
+  shields: ServerShield[]
+): { shield: ServerShield; hitPoint: Vec3 } | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  let bestT = 1.0;
+  let bestShield: ServerShield | null = null;
+  let bestPt: Vec3 | null = null;
+
+  for (let i = 0; i < shields.length; i++) {
+    const s = shields[i];
+    if (s.team === shooterTeam || s.hp <= 0) continue;
+    // 将线段转换到护盾本地坐标系（护盾宽 4.4m，高 2.5m，法线沿本地 Z 轴）
+    const cosY = Math.cos(-s.yaw);
+    const sinY = Math.sin(-s.yaw);
+    const ax = a.x - s.x;
+    const az = a.z - s.z;
+    const laX = ax * cosY - az * sinY;
+    const laZ = ax * sinY + az * cosY;
+    const laY = a.y - s.y;
+
+    const ldX = dx * cosY - dz * sinY;
+    const ldZ = dx * sinY + dz * cosY;
+    const ldY = dy;
+
+    if (Math.abs(ldZ) < 1e-5) continue;
+    const t = -laZ / ldZ;
+    if (t <= 0.01 || t >= bestT) continue;
+
+    const hx = laX + ldX * t;
+    const hy = laY + ldY * t;
+    if (Math.abs(hx) <= 2.25 && hy >= -0.1 && hy <= 2.55) {
+      bestT = t;
+      bestShield = s;
+      bestPt = { x: a.x + dx * t, y: a.y + dy * t, z: a.z + dz * t };
+    }
+  }
+
+  return bestShield && bestPt ? { shield: bestShield, hitPoint: bestPt } : null;
+}
+
 function hasLineOfSight(a: Vec3, b: Vec3, mapId: MapId, smokes: ServerSmoke[] = []): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -436,9 +484,12 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
             if (p.team === owner.team && p.id !== owner.id) continue;
             const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
             if (dist <= radius) {
+              // 如果玩家和爆炸点之间有己方能量盾，阻挡 80% 爆炸伤害！
+              const blockedByShield = findBlockingShield(pos, { x: p.x, y: p.y + 1.0, z: p.z }, owner.team, room.shields);
               const falloff = 1 - dist / radius;
               const rawGrenadeDmg = Math.round(35 + falloff * 110);
-              const dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
+              let dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
+              if (blockedByShield) dmg = Math.round(dmg * 0.2);
               applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
             }
           }
@@ -660,7 +711,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         const didHit = Math.random() < hitChance;
         const isHead = didHit && Math.random() < 0.1;
 
-        const hitPoint: Vec3 = didHit
+        let hitPoint: Vec3 = didHit
           ? {
               x: closestEnemy.x,
               y: closestEnemy.y + (isHead ? 1.62 : 1.15),
@@ -668,21 +719,39 @@ function updateBots(room: RoomState, dt: number, now: number): void {
             }
           : raycastMap(botEye, dir, 75, room.mapId).point;
 
-        broadcast(room, {
-          type: 'shotFx',
-          shooterId: bot.id,
-          weapon: bot.weapon,
-          origin: botEye,
-          hitPoint,
-          hitPlayer: didHit,
-        });
-
-        if (didHit) {
-          // 精准降低 AI 单发伤害（约玩家的 42%，AWM 上限 46，步枪 11~15），避免被 AI 瞬秒
+        // 权威检测：AI 子弹如果撞到敌方全息能量护盾，100% 被护盾拦截！
+        const shieldHit = findBlockingShield(botEye, hitPoint, bot.team, room.shields);
+        if (shieldHit) {
+          hitPoint = shieldHit.hitPoint;
           const spec = WEAPONS[bot.weapon];
-          const baseBotDmg = Math.min(46, Math.max(8, Math.round(spec.damage * 0.42)));
-          const finalBotDmg = Math.round(baseBotDmg * (isHead ? 1.35 : 1));
-          applyDamage(room, bot, closestEnemy, bot.weapon, isHead, finalBotDmg, hitPoint);
+          shieldHit.shield.hp -= Math.max(10, Math.round(spec.damage * 0.55));
+          if (shieldHit.shield.hp <= 0) {
+            room.shields = room.shields.filter((s) => s.id !== shieldHit.shield.id);
+          }
+          broadcast(room, {
+            type: 'shotFx',
+            shooterId: bot.id,
+            weapon: bot.weapon,
+            origin: botEye,
+            hitPoint,
+            hitPlayer: false,
+          });
+        } else {
+          broadcast(room, {
+            type: 'shotFx',
+            shooterId: bot.id,
+            weapon: bot.weapon,
+            origin: botEye,
+            hitPoint,
+            hitPlayer: didHit,
+          });
+
+          if (didHit) {
+            const spec = WEAPONS[bot.weapon];
+            const baseBotDmg = Math.min(46, Math.max(8, Math.round(spec.damage * 0.42)));
+            const finalBotDmg = Math.round(baseBotDmg * (isHead ? 1.35 : 1));
+            applyDamage(room, bot, closestEnemy, bot.weapon, isHead, finalBotDmg, hitPoint);
+          }
         }
       }
     } else {
@@ -825,10 +894,22 @@ function tickRooms(): void {
       }
     }
 
-    // 清理过期能量盾
+    // 清理过期能量盾，并为护盾周围 4.5m 内的己方干员提供护甲恢复光环 (+5/s)
     for (let i = room.shields.length - 1; i >= 0; i--) {
       if (now >= room.shields[i].expiresAt || room.shields[i].hp <= 0) {
         room.shields.splice(i, 1);
+      }
+    }
+    if (room.shields.length > 0) {
+      for (const p of room.players.values()) {
+        if (!p.alive || p.armor >= 50) continue;
+        for (const s of room.shields) {
+          if (s.team !== p.team) continue;
+          if (Math.hypot(p.x - s.x, p.z - s.z) < 4.8 && Math.abs(p.y - s.y) < 2.2) {
+            p.armor = Math.min(50, p.armor + dt * 5);
+            break;
+          }
+        }
       }
     }
 
@@ -1175,9 +1256,9 @@ wss.on('connection', (ws) => {
         y: Math.max(0, Math.min(8, msg.pos.y)),
         z: Math.max(-half + 2, Math.min(half - 2, msg.pos.z)),
         yaw: msg.yaw,
-        hp: 260,
-        maxHp: 260,
-        expiresAt: now + 15000,
+        hp: 420,
+        maxHp: 420,
+        expiresAt: now + 18000,
       });
       return;
     }

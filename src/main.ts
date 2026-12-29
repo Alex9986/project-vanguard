@@ -735,6 +735,12 @@ class VanguardGame {
         this.loadMap(msg.mapId);
       }
       this.latestSnapshots = msg.players;
+      // 同步本地护甲恢复（站在 E 全息护盾旁自动回甲时实时刷新左下角 HUD）
+      const me = msg.players.find((p) => p.id === this.myId);
+      if (me && me.alive && Math.abs(me.armor - this.armor) >= 0.5) {
+        this.armor = me.armor;
+        this.updateVitalsHud();
+      }
       this.el.scoreBlue.textContent = String(msg.scoreBlue);
       this.el.scoreRed.textContent = String(msg.scoreRed);
       this.updateHardpointVisual(msg.hardpoint);
@@ -1079,7 +1085,15 @@ class VanguardGame {
     this.shieldCooldownUntil = now + 14000;
     this.sound.playShieldDeploy();
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const deployPos = this.pos.clone().addScaledVector(forward, 2.4);
+    // 防止贴墙部署时嵌进墙体，自动保持安全展开距离
+    const wallHit = raycastMap(
+      { x: this.pos.x, y: this.pos.y + 1.0, z: this.pos.z },
+      { x: forward.x, y: 0, z: forward.z },
+      2.8,
+      this.myMap
+    );
+    const dist = wallHit.hit ? Math.max(1.1, wallHit.dist - 0.5) : 2.5;
+    const deployPos = this.pos.clone().addScaledVector(forward, dist);
     this.sendWs({
       type: 'deployShield',
       pos: { x: deployPos.x, y: this.pos.y, z: deployPos.z },
@@ -1367,29 +1381,35 @@ class VanguardGame {
         const group = new THREE.Group();
         const color = s.team === 'blue' ? 0x28c8ff : 0xff3b58;
         const planeMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(3.6, 2.2, 0.14),
+          new THREE.BoxGeometry(4.4, 2.5, 0.16),
           new THREE.MeshBasicMaterial({
             color,
             transparent: true,
-            opacity: 0.28,
+            opacity: 0.3,
             side: THREE.DoubleSide,
           })
         );
-        planeMesh.position.y = 1.1;
+        planeMesh.position.y = 1.25;
         group.add(planeMesh);
 
         const frame = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(3.62, 2.22, 0.16)),
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(4.42, 2.52, 0.18)),
           new THREE.LineBasicMaterial({ color })
         );
-        frame.position.y = 1.1;
+        frame.position.y = 1.25;
         group.add(frame);
 
         const base = new THREE.Mesh(
-          new THREE.BoxGeometry(3.6, 0.16, 0.36),
-          new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.4, metalness: 0.8 })
+          new THREE.BoxGeometry(4.4, 0.2, 0.42),
+          new THREE.MeshStandardMaterial({
+            color: 0x1b222c,
+            emissive: new THREE.Color(color),
+            emissiveIntensity: 0.4,
+            roughness: 0.4,
+            metalness: 0.8,
+          })
         );
-        base.position.y = 0.08;
+        base.position.y = 0.1;
         group.add(base);
 
         group.position.set(s.x, s.y, s.z);
