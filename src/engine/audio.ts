@@ -815,6 +815,65 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
+  /** 闪光弹爆响 + 电影级高频耳鸣啸叫 */
+  public playFlashbang(intensity: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const strength = Math.max(0.15, Math.min(1, intensity));
+
+    // 1. 瞬态爆裂音
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1200;
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(0.85 * strength, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    crack.connect(hp);
+    hp.connect(cg);
+    cg.connect(this.masterGain);
+    crack.start(now);
+    crack.stop(now + 0.28);
+
+    // 2. 高频耳鸣啸叫（仅正面被致盲时强烈触发）
+    if (strength > 0.35) {
+      const ring = this.ctx.createOscillator();
+      const rg = this.ctx.createGain();
+      ring.type = 'sine';
+      ring.frequency.value = 3450;
+      rg.gain.setValueAtTime(0.18 * strength, now + 0.04);
+      rg.gain.exponentialRampToValueAtTime(0.0008, now + 1.8 + strength * 1.4);
+      ring.connect(rg);
+      rg.connect(this.masterGain);
+      ring.start(now + 0.04);
+      ring.stop(now + 3.4);
+    }
+  }
+
+  /** 烟雾弹喷气嘶嘶释放音 */
+  public playSmokePop(distance = 0, pan = 0): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const att = Math.max(0.08, 1 / (1 + distance * 0.06));
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, now);
+    bp.frequency.exponentialRampToValueAtTime(900, now + 1.4);
+    bp.Q.value = 0.7;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.02, now);
+    g.gain.linearRampToValueAtTime(0.42 * att, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.65);
+    hiss.connect(bp);
+    bp.connect(g);
+    this.routeSpatial(g, pan, 0.35, distance);
+    hiss.start(now);
+    hiss.stop(now + 1.7);
+  }
+
   /** 狙击屏息吸气音 */
   public playHoldBreath(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;

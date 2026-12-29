@@ -7,6 +7,7 @@ import {
   WEAPON_ORDER,
   type ClientMessage,
   type GrenadeSnapshot,
+  type GrenadeType,
   type HardpointState,
   type KillFeedEvent,
   type MapId,
@@ -14,6 +15,7 @@ import {
   type PlayerSnapshot,
   type ServerMessage,
   type ShieldSnapshot,
+  type SmokeCloudSnapshot,
   type Team,
   type Vec3,
   type WeaponId,
@@ -116,7 +118,11 @@ class VanguardGame {
   private scanCooldownUntil = 0;
   private scanActiveUntil = 0;
   private grenadeCooldownUntil = 0;
+  private flashCooldownUntil = 0;
+  private smokeCooldownUntil = 0;
   private shieldCooldownUntil = 0;
+  private flashBlindOpacity = 0;
+  private flashHoldUntil = 0;
   private coyoteUntil = 0;
   private jumpBufferUntil = 0;
   private landingDip = 0;
@@ -154,12 +160,38 @@ class VanguardGame {
   private remoteEntities = new Map<string, RemoteEntity>();
   private grenadeEntities = new Map<string, GrenadeEntity>();
   private grenadeGeo = new THREE.SphereGeometry(0.14, 10, 10);
-  private grenadeMat = new THREE.MeshStandardMaterial({
-    color: 0x222831,
-    emissive: 0xff3b30,
-    emissiveIntensity: 2.2,
-    roughness: 0.35,
-    metalness: 0.7,
+  private grenadeMats: Record<GrenadeType, THREE.MeshStandardMaterial> = {
+    frag: new THREE.MeshStandardMaterial({
+      color: 0x222831,
+      emissive: 0xff3b30,
+      emissiveIntensity: 2.2,
+      roughness: 0.35,
+      metalness: 0.7,
+    }),
+    flash: new THREE.MeshStandardMaterial({
+      color: 0xd8e6f5,
+      emissive: 0x38e8ff,
+      emissiveIntensity: 2.4,
+      roughness: 0.3,
+      metalness: 0.6,
+    }),
+    smoke: new THREE.MeshStandardMaterial({
+      color: 0x2a3b34,
+      emissive: 0x4ef59e,
+      emissiveIntensity: 2.0,
+      roughness: 0.4,
+      metalness: 0.5,
+    }),
+  };
+  private smokeGroups = new Map<string, { group: THREE.Group; snap: SmokeCloudSnapshot; createdAt: number }>();
+  private smokePuffGeo = new THREE.IcosahedronGeometry(2.3, 1);
+  private smokePuffMat = new THREE.MeshStandardMaterial({
+    color: 0xc2cdd8,
+    roughness: 0.96,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
   });
   private explosionGeo = new THREE.SphereGeometry(0.6, 14, 14);
   private explosionLight!: THREE.PointLight;
@@ -216,6 +248,8 @@ class VanguardGame {
     killFeed: document.getElementById('kill-feed')!,
     damageVignette: document.getElementById('damage-vignette')!,
     scanOverlay: document.getElementById('scan-overlay')!,
+    flashOverlay: document.getElementById('flash-overlay')!,
+    smokeOverlay: document.getElementById('smoke-overlay')!,
     sniperScope: document.getElementById('sniper-scope')!,
     breathLabel: document.getElementById('breath-label')!,
     breathFill: document.getElementById('breath-fill')!,
@@ -225,6 +259,8 @@ class VanguardGame {
     scanCd: document.getElementById('scan-cd')!,
     slideCd: document.getElementById('slide-cd')!,
     grenadeCd: document.getElementById('grenade-cd')!,
+    flashCd: document.getElementById('flash-cd')!,
+    smokeCd: document.getElementById('smoke-cd')!,
     shieldCd: document.getElementById('shield-cd')!,
     jumpStatus: document.getElementById('jump-status')!,
     abilityJump: document.getElementById('ability-jump')!,
@@ -536,7 +572,9 @@ class VanguardGame {
       if (e.code === 'Digit6') this.switchWeapon('p22');
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'KeyQ') this.triggerPulseScan();
-      if (e.code === 'KeyG') this.triggerThrowGrenade();
+      if (e.code === 'KeyG') this.triggerThrowGrenade('frag');
+      if (e.code === 'KeyF') this.triggerThrowGrenade('flash');
+      if (e.code === 'KeyX') this.triggerThrowGrenade('smoke');
       if (e.code === 'KeyE') this.triggerDeployShield();
       if ((e.code === 'KeyC' || e.code === 'ControlLeft') && this.keys.has('ShiftLeft')) {
         this.triggerSlide();
@@ -702,8 +740,25 @@ class VanguardGame {
       this.updateHardpointVisual(msg.hardpoint);
       this.syncRemoteEntities(msg.players);
       this.syncGrenades(msg.grenades || []);
+      this.syncSmokes(msg.smokes || []);
       this.syncShields(msg.shields || []);
       this.renderScoreboard(msg.players);
+      return;
+    }
+
+    if (msg.type === 'flashbang') {
+      this.handleFlashbang(msg.pos);
+      return;
+    }
+
+    if (msg.type === 'smokePop') {
+      const dx = msg.pos.x - this.pos.x;
+      const dz = msg.pos.z - this.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const pan = dist > 0.5 ? (dx * rightX + dz * rightZ) / dist : 0;
+      this.sound.playSmokePop(dist, pan);
       return;
     }
 
@@ -965,19 +1020,57 @@ class VanguardGame {
     this.sendWs({ type: 'scan' });
   }
 
-  private triggerThrowGrenade(): void {
+  private triggerThrowGrenade(kind: GrenadeType): void {
     const now = performance.now();
-    if (now < this.grenadeCooldownUntil) return;
-    this.grenadeCooldownUntil = now + 7500;
+    if (kind === 'frag') {
+      if (now < this.grenadeCooldownUntil) return;
+      this.grenadeCooldownUntil = now + 7500;
+    } else if (kind === 'flash') {
+      if (now < this.flashCooldownUntil) return;
+      this.flashCooldownUntil = now + 8500;
+    } else {
+      if (now < this.smokeCooldownUntil) return;
+      this.smokeCooldownUntil = now + 12000;
+    }
     this.sound.playGrenadeThrow();
     const origin = this.camera.position.clone();
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
     origin.addScaledVector(dir, 0.35);
     this.sendWs({
       type: 'throwGrenade',
+      kind,
       origin: { x: origin.x, y: origin.y, z: origin.z },
       dir: { x: dir.x, y: dir.y, z: dir.z },
     });
+  }
+
+  private handleFlashbang(pos: Vec3): void {
+    const toFlash = new THREE.Vector3(
+      pos.x - this.camera.position.x,
+      pos.y + 0.3 - this.camera.position.y,
+      pos.z - this.camera.position.z
+    );
+    const dist = toFlash.length();
+    if (dist > 34) return;
+    const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const facing = lookDir.dot(toFlash.clone().normalize()); // 1 = 直视, <=0 = 背身背闪
+
+    // 检查是否隔墙
+    const wallCheck = raycastMap(
+      { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+      { x: toFlash.x / dist, y: toFlash.y / dist, z: toFlash.z / dist },
+      dist,
+      this.myMap
+    );
+    if (wallCheck.hit && wallCheck.dist < dist - 0.5) return;
+
+    const distFactor = Math.max(0.15, 1 - dist / 34);
+    const angleFactor = facing > 0.25 ? 1.0 : facing > -0.1 ? 0.45 : 0.18; // 支持背闪！
+    const intensity = distFactor * angleFactor;
+
+    this.sound.playFlashbang(intensity);
+    this.flashBlindOpacity = Math.min(1, Math.max(this.flashBlindOpacity, intensity * 1.15));
+    this.flashHoldUntil = performance.now() + (facing > 0.25 ? 1200 * distFactor : 180);
   }
 
   private triggerDeployShield(): void {
@@ -1209,7 +1302,7 @@ class VanguardGame {
       active.add(g.id);
       let ent = this.grenadeEntities.get(g.id);
       if (!ent) {
-        const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMat);
+        const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMats[g.kind] || this.grenadeMats.frag);
         mesh.position.set(g.x, g.y, g.z);
         this.scene.add(mesh);
         ent = { mesh, targetPos: new THREE.Vector3(g.x, g.y, g.z) };
@@ -1222,6 +1315,45 @@ class VanguardGame {
       if (!active.has(id)) {
         this.scene.remove(ent.mesh);
         this.grenadeEntities.delete(id);
+      }
+    }
+  }
+
+  private syncSmokes(list: SmokeCloudSnapshot[]): void {
+    const active = new Set<string>();
+    const now = performance.now();
+    for (const s of list) {
+      active.add(s.id);
+      if (!this.smokeGroups.has(s.id)) {
+        const group = new THREE.Group();
+        group.position.set(s.x, s.y, s.z);
+        // 由 9 团错落有致的浓密烟雾球组成体积感 3D 烟墙
+        const offsets = [
+          [0, 1.8, 0, 1.35],
+          [-2.1, 1.5, 1.2, 1.15],
+          [2.1, 1.5, -1.2, 1.15],
+          [1.6, 1.6, 1.9, 1.1],
+          [-1.7, 1.6, -1.8, 1.1],
+          [0, 3.4, 0.6, 1.05],
+          [-1.2, 3.1, -0.8, 0.95],
+          [1.4, 3.0, 0.4, 0.95],
+          [0, 1.2, 2.4, 1.0],
+        ];
+        for (const [ox, oy, oz, sc] of offsets) {
+          const puff = new THREE.Mesh(this.smokePuffGeo, this.smokePuffMat);
+          puff.position.set(ox, oy, oz);
+          puff.scale.setScalar(sc);
+          group.add(puff);
+        }
+        group.scale.setScalar(0.15);
+        this.scene.add(group);
+        this.smokeGroups.set(s.id, { group, snap: s, createdAt: now });
+      }
+    }
+    for (const [id, ent] of this.smokeGroups.entries()) {
+      if (!active.has(id)) {
+        this.scene.remove(ent.group);
+        this.smokeGroups.delete(id);
       }
     }
   }
@@ -1591,6 +1723,10 @@ class VanguardGame {
     this.el.slideCd.textContent = slideRem > 0 ? `${slideRem.toFixed(1)}s` : 'RDY';
     const grenRem = Math.max(0, (this.grenadeCooldownUntil - now) / 1000);
     this.el.grenadeCd.textContent = grenRem > 0 ? `${grenRem.toFixed(1)}s` : 'RDY';
+    const flashRem = Math.max(0, (this.flashCooldownUntil - now) / 1000);
+    this.el.flashCd.textContent = flashRem > 0 ? `${flashRem.toFixed(1)}s` : 'RDY';
+    const smokeRem = Math.max(0, (this.smokeCooldownUntil - now) / 1000);
+    this.el.smokeCd.textContent = smokeRem > 0 ? `${smokeRem.toFixed(1)}s` : 'RDY';
     const shRem = Math.max(0, (this.shieldCooldownUntil - now) / 1000);
     this.el.shieldCd.textContent = shRem > 0 ? `${shRem.toFixed(1)}s` : 'RDY';
     this.el.jumpStatus.textContent = this.grounded ? 'RDY' : 'AIR';
@@ -1669,6 +1805,32 @@ class VanguardGame {
       ent.mesh.position.lerp(ent.targetPos, Math.min(1, dt * 22));
       ent.mesh.rotation.x += dt * 10;
       ent.mesh.rotation.z += dt * 8;
+    }
+
+    // 烟雾膨胀翻滚动画 + 检测玩家是否身处烟雾内部
+    let inSmoke = false;
+    for (const ent of this.smokeGroups.values()) {
+      const age = (now - ent.createdAt) / 1000;
+      const grow = Math.min(1, 0.15 + age * 1.45);
+      ent.group.scale.setScalar(grow);
+      ent.group.rotation.y += dt * 0.22;
+      if (this.deployed && grow > 0.5) {
+        const d = Math.hypot(
+          this.pos.x - ent.snap.x,
+          this.pos.y + 1.2 - (ent.snap.y + 1.8),
+          this.pos.z - ent.snap.z
+        );
+        if (d < ent.snap.radius * 0.85) inSmoke = true;
+      }
+    }
+    this.el.smokeOverlay.style.opacity = inSmoke ? '1' : '0';
+
+    // 闪光弹白屏自然衰减
+    if (this.flashBlindOpacity > 0) {
+      if (now > this.flashHoldUntil) {
+        this.flashBlindOpacity = Math.max(0, this.flashBlindOpacity - dt * 0.55);
+      }
+      this.el.flashOverlay.style.opacity = this.flashBlindOpacity.toFixed(3);
     }
 
     // 衰减常驻爆炸光源

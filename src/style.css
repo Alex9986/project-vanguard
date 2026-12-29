@@ -47,6 +47,27 @@ body,
   z-index: 11;
 }
 
+/* 闪光弹白屏致盲 */
+#flash-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: #ffffff;
+  opacity: 0;
+  z-index: 28;
+}
+
+/* 走进烟雾弹内部浓烟遮罩 */
+#smoke-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(168, 180, 194, 0.94) 0%, rgba(122, 134, 148, 0.98) 100%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  z-index: 15;
+}
+
 /* AWM 专业 Mil-Dot 军用狙击镜 */
 #sniper-scope {
   position: fixed;

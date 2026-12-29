@@ -219,13 +219,24 @@ export interface HardpointState {
   timeLeft: number;
 }
 
+export type GrenadeType = 'frag' | 'flash' | 'smoke';
+
 export interface GrenadeSnapshot {
   id: string;
   ownerId: string;
   team: Team;
+  kind: GrenadeType;
   x: number;
   y: number;
   z: number;
+}
+
+export interface SmokeCloudSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
 }
 
 export interface ShieldSnapshot {
@@ -309,6 +320,7 @@ export type ClientMessage =
     }
   | {
       type: 'throwGrenade';
+      kind: GrenadeType;
       origin: Vec3;
       dir: Vec3;
     }
@@ -344,6 +356,7 @@ export type ServerMessage =
       mapId: MapId;
       players: PlayerSnapshot[];
       grenades: GrenadeSnapshot[];
+      smokes: SmokeCloudSnapshot[];
       shields: ShieldSnapshot[];
       scoreBlue: number;
       scoreRed: number;
@@ -362,6 +375,14 @@ export type ServerMessage =
       type: 'explosion';
       pos: Vec3;
       radius: number;
+    }
+  | {
+      type: 'flashbang';
+      pos: Vec3;
+    }
+  | {
+      type: 'smokePop';
+      pos: Vec3;
     }
   | {
       type: 'hitConfirm';

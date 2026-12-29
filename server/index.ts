@@ -7,12 +7,14 @@ import {
   WEAPONS,
   type ClientMessage,
   type GrenadeSnapshot,
+  type GrenadeType,
   type HardpointState,
   type MapId,
   type MatchOverData,
   type PlayerSnapshot,
   type ServerMessage,
   type ShieldSnapshot,
+  type SmokeCloudSnapshot,
   type Team,
   type Vec3,
   type WeaponId,
@@ -29,6 +31,8 @@ interface ServerPlayer extends PlayerSnapshot {
   lastShotAt: number;
   lastScanAt: number;
   lastGrenadeAt: number;
+  lastFlashAt: number;
+  lastSmokeAt: number;
   lastShieldAt: number;
   botTargetPos?: Vec3;
   botNextThinkAt?: number;
@@ -37,6 +41,7 @@ interface ServerPlayer extends PlayerSnapshot {
   botAlertYaw?: number;
   botSpottedAt?: number;
   botLastTargetId?: string;
+  botBlindedUntil?: number;
 }
 
 interface ServerGrenade extends GrenadeSnapshot {
@@ -44,6 +49,10 @@ interface ServerGrenade extends GrenadeSnapshot {
   vy: number;
   vz: number;
   explodeAt: number;
+}
+
+interface ServerSmoke extends SmokeCloudSnapshot {
+  expiresAt: number;
 }
 
 interface ServerShield extends ShieldSnapshot {
@@ -55,6 +64,7 @@ interface RoomState {
   mapId: MapId;
   players: Map<string, ServerPlayer>;
   grenades: ServerGrenade[];
+  smokes: ServerSmoke[];
   shields: ServerShield[];
   scoreBlue: number;
   scoreRed: number;
@@ -94,6 +104,7 @@ function getOrCreateRoom(roomId: string, botsEnabled: boolean, mapId: MapId): Ro
       mapId: validMap,
       players: new Map(),
       grenades: [],
+      smokes: [],
       shields: [],
       scoreBlue: 0,
       scoreRed: 0,
@@ -182,6 +193,8 @@ function syncBots(room: RoomState): void {
         lastShotAt: 0,
         lastScanAt: 0,
         lastGrenadeAt: 0,
+        lastFlashAt: 0,
+        lastSmokeAt: 0,
         lastShieldAt: 0,
         botStrafeDir: Math.random() > 0.5 ? 1 : -1,
         botNextThinkAt: 0,
@@ -288,13 +301,30 @@ function applyDamage(
   }
 }
 
-function hasLineOfSight(a: Vec3, b: Vec3, mapId: MapId): boolean {
+function hasLineOfSight(a: Vec3, b: Vec3, mapId: MapId, smokes: ServerSmoke[] = []): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dz = b.z - a.z;
   const dist = Math.hypot(dx, dy, dz);
   if (dist < 0.01) return true;
   const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
+
+  // 检查视线是否被烟雾弹阻挡（AI 不会隔烟透视锁头！）
+  for (let i = 0; i < smokes.length; i++) {
+    const s = smokes[i];
+    const ox = a.x - s.x;
+    const oy = a.y - (s.y + 1.8);
+    const oz = a.z - s.z;
+    const proj = -(ox * dir.x + oy * dir.y + oz * dir.z);
+    const clamped = Math.max(0, Math.min(dist, proj));
+    const cx = a.x + dir.x * clamped - s.x;
+    const cy = a.y + dir.y * clamped - (s.y + 1.8);
+    const cz = a.z + dir.z * clamped - s.z;
+    if (cx * cx + cy * cy + cz * cz < s.radius * s.radius * 0.82) {
+      return false;
+    }
+  }
+
   const hit = raycastMap(a, dir, dist, mapId);
   return !hit.hit || hit.dist >= dist - 0.35;
 }
@@ -373,33 +403,55 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
     }
 
     if (now >= g.explodeAt) {
-      const radius = 8.5;
       const pos: Vec3 = { x: g.x, y: g.y, z: g.z };
-      broadcast(room, { type: 'explosion', pos, radius });
 
-      const owner = room.players.get(g.ownerId);
-      if (owner) {
+      if (g.kind === 'flash') {
+        broadcast(room, { type: 'flashbang', pos });
+        // 闪光弹真实致盲范围内 AI（3.2 秒内无法瞄准开火）
         for (const p of room.players.values()) {
-          if (!p.alive) continue;
-          if (p.team === owner.team && p.id !== owner.id) continue;
-          const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
-          if (dist <= radius) {
-            const falloff = 1 - dist / radius;
-            const rawGrenadeDmg = Math.round(35 + falloff * 110);
-            const dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
-            applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
+          if (!p.isBot || !p.alive) continue;
+          const dist = Math.hypot(p.x - g.x, p.y + 1.4 - g.y, p.z - g.z);
+          if (dist < 24 && hasLineOfSight({ x: p.x, y: p.y + 1.5, z: p.z }, pos, room.mapId)) {
+            p.botBlindedUntil = now + 3200;
           }
         }
-      }
+      } else if (g.kind === 'smoke') {
+        broadcast(room, { type: 'smokePop', pos });
+        room.smokes.push({
+          id: `sm_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          x: g.x,
+          y: g.y,
+          z: g.z,
+          radius: 5.8,
+          expiresAt: now + 13000,
+        });
+      } else {
+        const radius = 8.5;
+        broadcast(room, { type: 'explosion', pos, radius });
 
-      // 爆炸也会重创范围内的敌方全息能量盾
-      for (let s = room.shields.length - 1; s >= 0; s--) {
-        const sh = room.shields[s];
-        if (sh.team === g.team) continue;
-        const dist = Math.hypot(sh.x - g.x, sh.z - g.z);
-        if (dist <= radius) {
-          sh.hp -= 160;
-          if (sh.hp <= 0) room.shields.splice(s, 1);
+        const owner = room.players.get(g.ownerId);
+        if (owner) {
+          for (const p of room.players.values()) {
+            if (!p.alive) continue;
+            if (p.team === owner.team && p.id !== owner.id) continue;
+            const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
+            if (dist <= radius) {
+              const falloff = 1 - dist / radius;
+              const rawGrenadeDmg = Math.round(35 + falloff * 110);
+              const dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
+              applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
+            }
+          }
+        }
+
+        for (let s = room.shields.length - 1; s >= 0; s--) {
+          const sh = room.shields[s];
+          if (sh.team === g.team) continue;
+          const dist = Math.hypot(sh.x - g.x, sh.z - g.z);
+          if (dist <= radius) {
+            sh.hp -= 160;
+            if (sh.hp <= 0) room.shields.splice(s, 1);
+          }
         }
       }
 
@@ -486,6 +538,13 @@ function updateBots(room: RoomState, dt: number, now: number): void {
   for (const bot of players) {
     if (!bot.isBot || !bot.alive) continue;
 
+    // 被闪光弹致盲时原地乱晃无法开火
+    if (bot.botBlindedUntil && now < bot.botBlindedUntil) {
+      bot.yaw += dt * 3.5;
+      moveBotSmart(bot, Math.cos(bot.yaw) * 2.0, -Math.sin(bot.yaw) * 2.0, dt, room.mapId);
+      continue;
+    }
+
     let closestEnemy: ServerPlayer | null = null;
     let closestDist = half > 60 ? 74 : 40;
     const botEye: Vec3 = { x: bot.x, y: bot.y + 1.55, z: bot.z };
@@ -495,7 +554,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
       const dist = Math.hypot(other.x - bot.x, other.y - bot.y, other.z - bot.z);
       if (dist < closestDist) {
         const enemyEye: Vec3 = { x: other.x, y: other.y + 1.4, z: other.z };
-        if (hasLineOfSight(botEye, enemyEye, room.mapId)) {
+        if (hasLineOfSight(botEye, enemyEye, room.mapId, room.smokes)) {
           closestDist = dist;
           closestEnemy = other;
         }
@@ -570,6 +629,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
           id: `gr_bot_${now}_${Math.random().toString(36).slice(2, 5)}`,
           ownerId: bot.id,
           team: bot.team,
+          kind: 'frag',
           x: botEye.x,
           y: botEye.y,
           z: botEye.z,
@@ -716,6 +776,7 @@ function resetMatch(room: RoomState): void {
   room.hardpointTimer = 60;
   room.hardpointOwner = 'neutral';
   room.grenades = [];
+  room.smokes = [];
   room.shields = [];
   room.matchEndUntil = 0;
 
@@ -755,6 +816,13 @@ function tickRooms(): void {
         resetMatch(room);
       }
       continue;
+    }
+
+    // 清理过期烟雾团
+    for (let i = room.smokes.length - 1; i >= 0; i--) {
+      if (now >= room.smokes[i].expiresAt) {
+        room.smokes.splice(i, 1);
+      }
     }
 
     // 清理过期能量盾
@@ -868,9 +936,17 @@ function tickRooms(): void {
         id: g.id,
         ownerId: g.ownerId,
         team: g.team,
+        kind: g.kind,
         x: Number(g.x.toFixed(2)),
         y: Number(g.y.toFixed(2)),
         z: Number(g.z.toFixed(2)),
+      })),
+      smokes: room.smokes.map((s) => ({
+        id: s.id,
+        x: Number(s.x.toFixed(2)),
+        y: Number(s.y.toFixed(2)),
+        z: Number(s.z.toFixed(2)),
+        radius: s.radius,
       })),
       shields: room.shields.map((s) => ({
         id: s.id,
@@ -992,6 +1068,8 @@ wss.on('connection', (ws) => {
         lastShotAt: 0,
         lastScanAt: 0,
         lastGrenadeAt: 0,
+        lastFlashAt: 0,
+        lastSmokeAt: 0,
         lastShieldAt: 0,
       };
       room.players.set(playerId, player);
@@ -1051,20 +1129,32 @@ wss.on('connection', (ws) => {
     if (msg.type === 'throwGrenade') {
       if (!player.alive || currentRoom.matchEndUntil > 0) return;
       const now = Date.now();
-      if (now - player.lastGrenadeAt < 7500) return;
-      player.lastGrenadeAt = now;
-      const speed = 19.5;
+      const kind: GrenadeType = msg.kind === 'flash' || msg.kind === 'smoke' ? msg.kind : 'frag';
+      if (kind === 'frag') {
+        if (now - player.lastGrenadeAt < 7500) return;
+        player.lastGrenadeAt = now;
+      } else if (kind === 'flash') {
+        if (now - player.lastFlashAt < 8500) return;
+        player.lastFlashAt = now;
+      } else {
+        if (now - player.lastSmokeAt < 12000) return;
+        player.lastSmokeAt = now;
+      }
+
+      const speed = kind === 'flash' ? 21.5 : 19.5;
+      const fuseMs = kind === 'flash' ? 1350 : kind === 'smoke' ? 1600 : 2100;
       currentRoom.grenades.push({
-        id: `gr_${now}_${Math.random().toString(36).slice(2, 5)}`,
+        id: `gr_${kind}_${now}_${Math.random().toString(36).slice(2, 5)}`,
         ownerId: player.id,
         team: player.team,
+        kind,
         x: msg.origin.x,
         y: msg.origin.y,
         z: msg.origin.z,
         vx: msg.dir.x * speed,
         vy: msg.dir.y * speed + 4.8,
         vz: msg.dir.z * speed,
-        explodeAt: now + 2100,
+        explodeAt: now + fuseMs,
       });
       return;
     }

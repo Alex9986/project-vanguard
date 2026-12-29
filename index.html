@@ -10,9 +10,11 @@
     <div id="game-root">
       <canvas id="game-canvas"></canvas>
 
-      <!-- 受击红屏 & 脉冲扫描遮罩 -->
+      <!-- 受击红屏、脉冲扫描、闪光致盲白屏 & 烟雾内遮罩 -->
       <div id="damage-vignette"></div>
       <div id="scan-overlay"></div>
+      <div id="flash-overlay"></div>
+      <div id="smoke-overlay"></div>
       <!-- AWM 专业 Mil-Dot 军用狙击镜（支持 Shift 屏息稳镜） -->
       <div id="sniper-scope">
         <div class="scope-ring">
@@ -142,11 +144,6 @@
               <span class="ab-name">铲</span>
               <span class="ab-cd" id="slide-cd">RDY</span>
             </div>
-            <div class="ability-chip" id="ability-grenade">
-              <span class="key-cap">G</span>
-              <span class="ab-name">手雷</span>
-              <span class="ab-cd" id="grenade-cd">RDY</span>
-            </div>
             <div class="ability-chip" id="ability-shield">
               <span class="key-cap">E</span>
               <span class="ab-name">护盾</span>
@@ -156,6 +153,23 @@
               <span class="key-cap">Q</span>
               <span class="ab-name">侦察</span>
               <span class="ab-cd" id="scan-cd">RDY</span>
+            </div>
+          </div>
+          <div class="ability-strip" style="margin-top:5px;">
+            <div class="ability-chip" id="ability-grenade">
+              <span class="key-cap">G</span>
+              <span class="ab-name">手雷</span>
+              <span class="ab-cd" id="grenade-cd">RDY</span>
+            </div>
+            <div class="ability-chip" id="ability-flash">
+              <span class="key-cap">F</span>
+              <span class="ab-name">闪光</span>
+              <span class="ab-cd" id="flash-cd">RDY</span>
+            </div>
+            <div class="ability-chip" id="ability-smoke">
+              <span class="key-cap">X</span>
+              <span class="ab-name">烟雾</span>
+              <span class="ab-cd" id="smoke-cd">RDY</span>
             </div>
           </div>
         </div>
@@ -182,7 +196,7 @@
 
         <!-- 底部操作提示 -->
         <div class="hud-hint">
-          WASD 移动 · SPACE 跳跃 · SHIFT+C 滑铲 · G 手雷 · E 能量盾 · Q 侦察 · 右键 开镜 · R 换弹 · TAB 计分板
+          WASD 移动 · SPACE 跳 · SHIFT+C 铲 · G 手雷 · F 闪光 · X 烟雾 · E 护盾 · Q 侦察 · 右键 开镜 · R 换弹
         </div>
       </div>
 
