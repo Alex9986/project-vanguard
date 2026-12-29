@@ -33,6 +33,10 @@ interface ServerPlayer extends PlayerSnapshot {
   botTargetPos?: Vec3;
   botNextThinkAt?: number;
   botStrafeDir?: number;
+  botAlertUntil?: number;
+  botAlertYaw?: number;
+  botSpottedAt?: number;
+  botLastTargetId?: string;
 }
 
 interface ServerGrenade extends GrenadeSnapshot {
@@ -208,6 +212,12 @@ function applyDamage(
     customDamage ??
     Math.round(WEAPONS[weapon as WeaponId].damage * (headshot ? WEAPONS[weapon as WeaponId].headshotMult : 1));
 
+  // AI 警觉机制：如果受害者是 AI，立刻警觉并转向攻击者方向
+  if (victim.isBot && attacker.id !== victim.id) {
+    victim.botAlertUntil = Date.now() + 2600;
+    victim.botAlertYaw = Math.atan2(-(attacker.x - victim.x), -(attacker.z - victim.z));
+  }
+
   let remaining = rawDmg;
   let armorBroken = false;
   const hitArmor = victim.armor > 0;
@@ -375,7 +385,8 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
           const dist = Math.hypot(p.x - g.x, p.y + 0.9 - g.y, p.z - g.z);
           if (dist <= radius) {
             const falloff = 1 - dist / radius;
-            const dmg = Math.round(35 + falloff * 110);
+            const rawGrenadeDmg = Math.round(35 + falloff * 110);
+            const dmg = owner.isBot ? Math.round(rawGrenadeDmg * 0.45) : rawGrenadeDmg;
             applyDamage(room, owner, p, 'frag', false, dmg, { x: p.x, y: p.y + 1.1, z: p.z });
           }
         }
@@ -397,20 +408,91 @@ function updateGrenades(room: RoomState, dt: number, now: number): void {
   }
 }
 
+function getBotSupportHeight(x: number, z: number, currentY: number, mapId: MapId): number {
+  const boxes = getMapDef(mapId).boxes;
+  let maxGround = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (
+      x < b.x - b.w * 0.5 - 0.3 ||
+      x > b.x + b.w * 0.5 + 0.3 ||
+      z < b.z - b.d * 0.5 - 0.3 ||
+      z > b.z + b.d * 0.5 + 0.3
+    ) {
+      continue;
+    }
+    if (b.rampDir) {
+      const baseBottom = b.y - b.h * 0.5;
+      let t = 0;
+      if (b.rampDir === '+x') t = (x - (b.x - b.w * 0.5)) / b.w;
+      else if (b.rampDir === '-x') t = (b.x + b.w * 0.5 - x) / b.w;
+      else if (b.rampDir === '+z') t = (z - (b.z - b.d * 0.5)) / b.d;
+      else t = (b.z + b.d * 0.5 - z) / b.d;
+      t = Math.max(0, Math.min(1, t));
+      const rampY = baseBottom + t * b.h;
+      if (rampY <= currentY + 1.0 && rampY > maxGround) maxGround = rampY;
+    } else {
+      const topY = b.y + b.h * 0.5;
+      if (topY <= currentY + 0.65 && topY > maxGround) maxGround = topY;
+    }
+  }
+  return maxGround;
+}
+
+function isBlockedForBot(x: number, y: number, z: number, mapId: MapId, radius = 0.55): boolean {
+  const def = getMapDef(mapId);
+  if (Math.abs(x) > def.halfSize - 1.2 || Math.abs(z) > def.halfSize - 1.2) return true;
+  for (const b of def.boxes) {
+    if (b.rampDir) continue;
+    const minY = b.y - b.h * 0.5;
+    const maxY = b.y + b.h * 0.5;
+    if (y + 0.65 >= maxY || y + 1.7 <= minY) continue;
+    if (
+      x > b.x - b.w * 0.5 - radius &&
+      x < b.x + b.w * 0.5 + radius &&
+      z > b.z - b.d * 0.5 - radius &&
+      z < b.z + b.d * 0.5 + radius
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function moveBotSmart(bot: ServerPlayer, vx: number, vz: number, dt: number, mapId: MapId): boolean {
+  const nx = bot.x + vx * dt;
+  const nz = bot.z + vz * dt;
+  let moved = false;
+  if (!isBlockedForBot(nx, bot.y, bot.z, mapId)) {
+    bot.x = nx;
+    moved = true;
+  }
+  if (!isBlockedForBot(bot.x, bot.y, nz, mapId)) {
+    bot.z = nz;
+    moved = true;
+  }
+  // 贴合斜坡与高台高度（AI 可以顺畅爬上雷达高台与空中天桥！）
+  const targetY = getBotSupportHeight(bot.x, bot.z, bot.y, mapId);
+  bot.y += (targetY - bot.y) * Math.min(1, dt * 12);
+  if (Math.abs(bot.y - targetY) < 0.03) bot.y = targetY;
+  return moved;
+}
+
 function updateBots(room: RoomState, dt: number, now: number): void {
-  const hpDef = getMapDef(room.mapId).hardpoints[room.hardpointIndex];
+  const hpDef = getMapDef(room.mapId).hardpoints[room.hardpointIndex % getMapDef(room.mapId).hardpoints.length];
   const players = [...room.players.values()];
+  const half = getMapDef(room.mapId).halfSize;
 
   for (const bot of players) {
     if (!bot.isBot || !bot.alive) continue;
 
     let closestEnemy: ServerPlayer | null = null;
-    let closestDist = getMapDef(room.mapId).halfSize > 60 ? 72 : 38;
+    let closestDist = half > 60 ? 74 : 40;
     const botEye: Vec3 = { x: bot.x, y: bot.y + 1.55, z: bot.z };
 
     for (const other of players) {
       if (!other.alive || other.team === bot.team) continue;
-      const dist = Math.hypot(other.x - bot.x, other.z - bot.z);
+      const dist = Math.hypot(other.x - bot.x, other.y - bot.y, other.z - bot.z);
       if (dist < closestDist) {
         const enemyEye: Vec3 = { x: other.x, y: other.y + 1.4, z: other.z };
         if (hasLineOfSight(botEye, enemyEye, room.mapId)) {
@@ -421,29 +503,88 @@ function updateBots(room: RoomState, dt: number, now: number): void {
     }
 
     if (closestEnemy) {
+      // 记录首次发现目标时间（模拟真实人类 360ms 反应时间，避免露头瞬间被锁）
+      if (bot.botLastTargetId !== closestEnemy.id) {
+        bot.botLastTargetId = closestEnemy.id;
+        bot.botSpottedAt = now;
+      }
+
       const dx = closestEnemy.x - bot.x;
       const dz = closestEnemy.z - bot.z;
       const dy = closestEnemy.y - bot.y;
-      bot.yaw = Math.atan2(-dx, -dz);
+      const desiredYaw = Math.atan2(-dx, -dz);
+      // 平滑转身瞄准（更像真人操作）
+      let diff = desiredYaw - bot.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      bot.yaw += diff * Math.min(1, dt * 10);
       bot.pitch = Math.atan2(dy, Math.hypot(dx, dz));
 
       if (!bot.botNextThinkAt || now > bot.botNextThinkAt) {
         bot.botStrafeDir = Math.random() > 0.5 ? 1 : -1;
-        bot.botNextThinkAt = now + 700 + Math.random() * 900;
+        bot.crouching = bot.hp < 55 && Math.random() < 0.45;
+        bot.botNextThinkAt = now + 650 + Math.random() * 850;
       }
 
-      const speed = 3.6;
-      const perpX = Math.cos(bot.yaw) * (bot.botStrafeDir || 1);
-      const perpZ = -Math.sin(bot.yaw) * (bot.botStrafeDir || 1);
-      const nx = bot.x + perpX * speed * dt;
-      const nz = bot.z + perpZ * speed * dt;
-      if (!isBlockedXZ(nx, bot.z, room.mapId)) bot.x = nx;
-      if (!isBlockedXZ(bot.x, nz, room.mapId)) bot.z = nz;
+      // 残血（< 38 HP）战术撤退 + 部署全息护盾保命！
+      const distXZ = Math.hypot(dx, dz) || 1;
+      let moveVx = 0;
+      let moveVz = 0;
+      if (bot.hp < 38) {
+        // 残血后撤拉扯
+        moveVx = -(dx / distXZ) * 4.4 + Math.cos(bot.yaw) * (bot.botStrafeDir || 1) * 2.2;
+        moveVz = -(dz / distXZ) * 4.4 - Math.sin(bot.yaw) * (bot.botStrafeDir || 1) * 2.2;
+        if (now - bot.lastShieldAt > 18000) {
+          bot.lastShieldAt = now;
+          const sx = bot.x + (dx / distXZ) * 2.2;
+          const sz = bot.z + (dz / distXZ) * 2.2;
+          room.shields = room.shields.filter((s) => s.ownerId !== bot.id);
+          room.shields.push({
+            id: `sh_bot_${now}_${Math.random().toString(36).slice(2, 5)}`,
+            ownerId: bot.id,
+            team: bot.team,
+            x: Math.max(-half + 2, Math.min(half - 2, sx)),
+            y: bot.y,
+            z: Math.max(-half + 2, Math.min(half - 2, sz)),
+            yaw: bot.yaw,
+            hp: 200,
+            maxHp: 200,
+            expiresAt: now + 12000,
+          });
+        }
+      } else {
+        // 按武器偏好控制理想交战距离（AWM 保持远距，步枪中距横移，冲锋枪压进）
+        const idealDist = bot.weapon === 'awm' ? 38 : bot.weapon === 'vx9' ? 10 : 20;
+        const pushFactor = distXZ > idealDist + 6 ? 0.55 : distXZ < idealDist - 6 ? -0.45 : 0;
+        const strafeSpeed = bot.crouching ? 2.4 : 4.0;
+        moveVx = Math.cos(bot.yaw) * (bot.botStrafeDir || 1) * strafeSpeed + (dx / distXZ) * pushFactor * 3.5;
+        moveVz = -Math.sin(bot.yaw) * (bot.botStrafeDir || 1) * strafeSpeed + (dz / distXZ) * pushFactor * 3.5;
+      }
+      moveBotSmart(bot, moveVx, moveVz, dt, room.mapId);
 
-      const fireInterval = bot.weapon === 'awm' ? 1250 : 280;
-      if (now - bot.lastShotAt > fireInterval + Math.random() * 140) {
+      // 中距离偶尔丢破片手雷压制敌人走位（低伤害，增加战场临场感）
+      if (distXZ > 10 && distXZ < 26 && now - bot.lastGrenadeAt > 16000 && Math.random() < 0.015) {
+        bot.lastGrenadeAt = now;
+        const speed = 17.5;
+        room.grenades.push({
+          id: `gr_bot_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          ownerId: bot.id,
+          team: bot.team,
+          x: botEye.x,
+          y: botEye.y,
+          z: botEye.z,
+          vx: (dx / distXZ) * speed,
+          vy: 5.5,
+          vz: (dz / distXZ) * speed,
+          explodeAt: now + 2200,
+        });
+      }
+
+      // 超过 360ms 反应时间后再开火，且调低 AI 伤害，防止瞬间秒杀玩家
+      const fireInterval = bot.weapon === 'awm' ? 1650 : 340;
+      if (now - (bot.botSpottedAt || 0) > 360 && now - bot.lastShotAt > fireInterval + Math.random() * 180) {
         bot.lastShotAt = now;
-        const spread = 0.085;
+        const spread = 0.095;
         const dist = Math.hypot(dx, dy, dz) || 1;
         const dir: Vec3 = {
           x: dx / dist + (Math.random() - 0.5) * spread,
@@ -455,9 +596,9 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         dir.y /= len;
         dir.z /= len;
 
-        const hitChance = Math.max(0.14, 0.44 - closestDist * 0.008);
+        const hitChance = Math.max(0.12, 0.36 - closestDist * 0.005);
         const didHit = Math.random() < hitChance;
-        const isHead = didHit && Math.random() < 0.16;
+        const isHead = didHit && Math.random() < 0.1;
 
         const hitPoint: Vec3 = didHit
           ? {
@@ -465,7 +606,7 @@ function updateBots(room: RoomState, dt: number, now: number): void {
               y: closestEnemy.y + (isHead ? 1.62 : 1.15),
               z: closestEnemy.z,
             }
-          : raycastMap(botEye, dir, 60, room.mapId).point;
+          : raycastMap(botEye, dir, 75, room.mapId).point;
 
         broadcast(room, {
           type: 'shotFx',
@@ -477,44 +618,65 @@ function updateBots(room: RoomState, dt: number, now: number): void {
         });
 
         if (didHit) {
-          applyDamage(room, bot, closestEnemy, bot.weapon, isHead, undefined, hitPoint);
+          // 精准降低 AI 单发伤害（约玩家的 42%，AWM 上限 46，步枪 11~15），避免被 AI 瞬秒
+          const spec = WEAPONS[bot.weapon];
+          const baseBotDmg = Math.min(46, Math.max(8, Math.round(spec.damage * 0.42)));
+          const finalBotDmg = Math.round(baseBotDmg * (isHead ? 1.35 : 1));
+          applyDamage(room, bot, closestEnemy, bot.weapon, isHead, finalBotDmg, hitPoint);
         }
       }
     } else {
-      if (!bot.botTargetPos || Math.hypot(bot.botTargetPos.x - bot.x, bot.botTargetPos.z - bot.z) < 2.2) {
-        bot.botTargetPos = {
-          x: hpDef.x + (Math.random() - 0.5) * 14,
-          y: 0,
-          z: hpDef.z + (Math.random() - 0.5) * 14,
-        };
+      bot.botLastTargetId = undefined;
+      bot.crouching = false;
+
+      // 如果刚挨了黑枪，立刻警觉回头搜索攻击方向
+      if (bot.botAlertUntil && now < bot.botAlertUntil && bot.botAlertYaw !== undefined) {
+        let diff = bot.botAlertYaw - bot.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        bot.yaw += diff * Math.min(1, dt * 12);
+      }
+
+      // 智能向当前热点集结或侧翼包抄（会顺着斜坡上高台！）
+      if (!bot.botTargetPos || Math.hypot(bot.botTargetPos.x - bot.x, bot.botTargetPos.z - bot.z) < 2.8) {
+        const flank = Math.random() < 0.35;
+        bot.botTargetPos = flank
+          ? {
+              x: Math.max(-half + 6, Math.min(half - 6, hpDef.x + (Math.random() - 0.5) * 44)),
+              y: hpDef.y,
+              z: Math.max(-half + 6, Math.min(half - 6, hpDef.z + (Math.random() - 0.5) * 44)),
+            }
+          : {
+              x: hpDef.x + (Math.random() - 0.5) * 10,
+              y: hpDef.y,
+              z: hpDef.z + (Math.random() - 0.5) * 10,
+            };
       }
       const dx = bot.botTargetPos.x - bot.x;
       const dz = bot.botTargetPos.z - bot.z;
       const dist = Math.hypot(dx, dz) || 1;
-      const speed = 4.3;
+      const speed = 4.7;
       const vx = (dx / dist) * speed;
       const vz = (dz / dist) * speed;
-      bot.yaw = Math.atan2(-dx, -dz);
+      if (!bot.botAlertUntil || now >= bot.botAlertUntil) {
+        bot.yaw = Math.atan2(-dx, -dz);
+      }
       bot.pitch = 0;
 
-      const nx = bot.x + vx * dt;
-      const nz = bot.z + vz * dt;
-      let moved = false;
-      if (!isBlockedXZ(nx, bot.z, room.mapId)) {
-        bot.x = nx;
-        moved = true;
-      }
-      if (!isBlockedXZ(bot.x, nz, room.mapId)) {
-        bot.z = nz;
-        moved = true;
-      }
+      const moved = moveBotSmart(bot, vx, vz, dt, room.mapId);
       if (!moved) {
-        const span = getMapDef(room.mapId).halfSize * 1.4;
-        bot.botTargetPos = {
-          x: (Math.random() - 0.5) * span,
-          y: 0,
-          z: (Math.random() - 0.5) * span,
-        };
+        // 沿墙切线智能绕障，而不是原地卡死
+        const side = bot.botStrafeDir || 1;
+        const detourMoved = moveBotSmart(bot, -vz * side, vx * side, dt, room.mapId);
+        if (!detourMoved) {
+          bot.botStrafeDir = -side;
+          const span = half * 1.4;
+          bot.botTargetPos = {
+            x: (Math.random() - 0.5) * span,
+            y: 0,
+            z: (Math.random() - 0.5) * span,
+          };
+        }
       }
     }
   }
